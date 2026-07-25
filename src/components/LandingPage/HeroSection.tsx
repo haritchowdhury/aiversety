@@ -1,33 +1,45 @@
 import Link from "next/link";
+
 const HeroSection = () => {
   return (
-    <div className="bg-gradient-to-br from-blue-50 to-green-50 py-16">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-        <h2 className="text-4xl md:text-5xl font-bold text-gray-900 mb-6">
-          Turn Study Materials Into
-          <span className="text-blue-600"> Interactive Quizzes</span>
-        </h2>
-        <p className="text-xl text-gray-600 mb-8 max-w-3xl mx-auto">
-          Help students learn better with AI-generated quizzes, chatbots from
-          any URL or PDF. Perfect for teachers creating assessments and parents
-          supporting homework.
+    <section className="relative isolate overflow-hidden border-b border-blue-100 bg-gradient-to-br from-blue-50 via-white to-emerald-50 py-12 sm:py-16">
+      <div className="absolute -left-24 top-10 -z-10 h-64 w-64 rounded-full bg-blue-200/30 blur-3xl" />
+      <div className="absolute -right-24 bottom-0 -z-10 h-64 w-64 rounded-full bg-emerald-200/30 blur-3xl" />
+
+      <div className="mx-auto max-w-5xl px-4 text-center sm:px-6">
+        <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-blue-200 bg-white/80 px-3 py-1.5 text-xs font-semibold text-blue-700 shadow-sm backdrop-blur">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+          AI-powered learning from any PDF or URL
+        </div>
+        <h1 className="mx-auto max-w-4xl text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl lg:text-[2.75rem] lg:leading-tight">
+          Turn study materials into
+          <span className="block bg-gradient-to-r from-blue-600 to-emerald-500 bg-clip-text text-transparent">
+            interactive learning experiences
+          </span>
+        </h1>
+        <p className="mx-auto mb-7 mt-5 max-w-2xl text-base leading-7 text-slate-600 sm:text-lg">
+          Create AI-generated quizzes and chatbots from any URL or PDF—ideal for
+          teachers, parents, and curious learners.
         </p>
-        <div className="flex flex-col sm:flex-row gap-4 justify-center">
+        <div className="flex flex-col justify-center gap-3 sm:flex-row">
           <Link
             href="/sign-in"
-            className="bg-blue-600 text-white px-8 py-3 rounded-lg font-semibold hover:bg-blue-700 transition-colors"
+            className="inline-flex min-h-11 items-center justify-center rounded-xl bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/20 transition-all hover:-translate-y-0.5 hover:bg-blue-700 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
           >
-            Get Started Free
+            Get started free
           </Link>
           <Link
             href="/demo"
-            className="border border-blue-600 text-blue-600 px-8 py-3 rounded-lg font-semibold hover:bg-blue-600 hover:text-white 0 transition-colors"
+            className="inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-300 bg-white/80 px-6 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition-all hover:-translate-y-0.5 hover:border-blue-300 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
           >
-            Watch Demo
+            Watch the demo
           </Link>
         </div>
+        <p className="mt-5 text-xs font-medium text-slate-500">
+          No credit card required · Start with your own content
+        </p>
       </div>
-    </div>
+    </section>
   );
 };
 

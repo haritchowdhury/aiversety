@@ -60,7 +60,7 @@ const SampleQuiz = () => {
 
   const currentQuestion = useMemo(
     () => sampleQuestions[questionIndex],
-    [questionIndex, sampleQuestions]
+    [questionIndex, sampleQuestions],
   );
 
   useEffect(() => {
@@ -136,156 +136,166 @@ const SampleQuiz = () => {
 
   if (hasEnded) {
     return (
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
-        <div className="text-center">
-          <h3 className="text-3xl font-bold text-gray-900 mb-4">
-            Quiz Complete!
-          </h3>
-          <div className="inline-block px-6 py-4 mt-4 font-semibold text-white bg-green-500 rounded-md">
-            You completed the demo in{" "}
-            {isClient && now
-              ? formatTimeDelta(differenceInSeconds(now, gameStartTime))
-              : "0s"}
-          </div>
-          <div className="mt-6 space-y-2">
-            <div className="text-lg">
-              <span className="text-green-600 font-semibold">
-                Correct: {stats.correct_answer}
-              </span>{" "}
-              |{" "}
-              <span className="text-red-600 font-semibold">
-                Wrong: {stats.wrong_answer}
-              </span>
-            </div>
-            <div className="text-gray-600">
-              Score:{" "}
-              {Math.round(
-                (stats.correct_answer / sampleQuestions.length) * 100
-              )}
-              %
-            </div>
-          </div>
-          <Button
-            onClick={() => window.location.reload()}
-            className={cn(buttonVariants({ size: "lg" }), "mt-6")}
-          >
-            Try Again <BarChart className="w-4 h-4 ml-2" />
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
-      <div className="text-center mb-12">
-        <h3 className="text-3xl font-bold text-gray-900 mb-4">
-          See aiversety in Action
-        </h3>
-        <p className="text-lg text-gray-600 mb-6">
-          Here's a sample quiz generated from a biology textbook chapter
-        </p>
-      </div>
-
-      <div className="w-full max-w-4xl mx-auto">
-        <div className="flex flex-row justify-between mb-6">
-          <div className="flex flex-col">
-            <p>
-              <span className="text-slate-400">Topic</span> &nbsp;
-              <span className="px-2 py-1 text-white rounded-lg bg-slate-800">
-                Biology: Photosynthesis
-              </span>
-            </p>
-            <div className="flex self-start mt-3 text-slate-400">
-              <Timer className="mr-2" />
+      <section className="border-t border-slate-100 bg-white py-12">
+        <div className="mx-auto max-w-3xl px-4 text-center sm:px-6">
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 shadow-sm sm:p-8">
+            <h2 className="mb-3 text-2xl font-bold text-slate-950">
+              Quiz Complete!
+            </h2>
+            <div className="mt-3 inline-block rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white">
+              You completed the demo in{" "}
               {isClient && now
                 ? formatTimeDelta(differenceInSeconds(now, gameStartTime))
                 : "0s"}
             </div>
+            <div className="mt-5 space-y-1.5">
+              <div className="text-base">
+                <span className="font-semibold text-emerald-600">
+                  Correct: {stats.correct_answer}
+                </span>{" "}
+                |{" "}
+                <span className="font-semibold text-red-600">
+                  Wrong: {stats.wrong_answer}
+                </span>
+              </div>
+              <div className="text-sm text-slate-600">
+                Score:{" "}
+                {Math.round(
+                  (stats.correct_answer / sampleQuestions.length) * 100,
+                )}
+                %
+              </div>
+            </div>
+            <Button
+              onClick={() => window.location.reload()}
+              className={cn(
+                buttonVariants({ size: "lg" }),
+                "mt-5 min-h-11 rounded-xl bg-blue-600 text-sm hover:bg-blue-700",
+              )}
+            >
+              Try Again <BarChart className="w-4 h-4 ml-2" />
+            </Button>
           </div>
-          <MCQCounter
-            correct_answers={stats.correct_answer}
-            wrong_answers={stats.wrong_answer}
-          />
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="border-t border-slate-100 bg-white py-12">
+      <div className="mx-auto max-w-3xl px-4 sm:px-6">
+        <div className="mb-8 text-center">
+          <p className="mb-2 text-xs font-bold uppercase tracking-[0.2em] text-emerald-600">
+            Interactive preview
+          </p>
+          <h2 className="mb-3 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
+            See aiversety in Action
+          </h2>
+          <p className="text-base text-slate-600">
+            Here&apos;s a sample quiz generated from a biology textbook chapter.
+          </p>
         </div>
 
-        <Card className="w-full mb-6 bg-gray-200 border-none">
-          <CardHeader className="flex flex-row items-center">
-            <CardTitle className="mr-5 text-center divide-y divide-zinc-600/50">
-              <div>{questionIndex + 1}</div>
-              <div className="text-base text-slate-800">
-                {sampleQuestions.length}
+        <div className="mx-auto w-full rounded-2xl border border-slate-200 bg-slate-50 p-4 shadow-lg shadow-slate-200/50 sm:p-6">
+          <div className="mb-5 flex flex-row justify-between gap-4">
+            <div className="flex flex-col">
+              <p className="text-sm">
+                <span className="text-slate-500">Topic</span> &nbsp;
+                <span className="rounded-lg bg-slate-800 px-2 py-1 text-xs font-medium text-white">
+                  Biology: Photosynthesis
+                </span>
+              </p>
+              <div className="mt-2.5 flex self-start text-sm text-slate-500">
+                <Timer className="mr-1.5 h-4 w-4" />
+                {isClient && now
+                  ? formatTimeDelta(differenceInSeconds(now, gameStartTime))
+                  : "0s"}
               </div>
-            </CardTitle>
-            <CardDescription className="flex-grow text-lg">
-              {currentQuestion?.question}
-            </CardDescription>
-          </CardHeader>
-        </Card>
+            </div>
+            <MCQCounter
+              correct_answers={stats.correct_answer}
+              wrong_answers={stats.wrong_answer}
+            />
+          </div>
 
-        <div className="flex flex-col items-center justify-center w-full">
-          {currentQuestion.options.map((option, index) => {
-            let buttonVariant: "default" | "outline" | "destructive" =
-              "outline";
-            let buttonClass = "";
-
-            if (showResult) {
-              if (index === currentQuestion.correct) {
-                buttonVariant = "default";
-                buttonClass = "bg-green-500 hover:bg-green-600 text-white";
-              } else if (
-                index === selectedChoice &&
-                index !== currentQuestion.correct
-              ) {
-                buttonVariant = "destructive";
-              }
-            } else if (selectedChoice === index) {
-              buttonVariant = "default";
-            }
-
-            return (
-              <Button
-                key={index}
-                variant={buttonVariant}
-                className={cn(
-                  "justify-start w-full py-8 mb-4 transition-all duration-300",
-                  buttonClass
-                )}
-                onClick={() => !showResult && setSelectedChoice(index)}
-                disabled={showResult}
-              >
-                <div className="flex items-center justify-start">
-                  <div className="p-2 px-3 mr-5 bg-gray-800 text-white border rounded-md">
-                    {index + 1}
-                  </div>
-                  <div className="text-start">{option}</div>
+          <Card className="mb-4 w-full border-slate-200 bg-white shadow-sm">
+            <CardHeader className="flex flex-row items-center p-4">
+              <CardTitle className="mr-4 divide-y divide-slate-300 text-center text-base">
+                <div>{questionIndex + 1}</div>
+                <div className="text-xs text-slate-500">
+                  {sampleQuestions.length}
                 </div>
-              </Button>
-            );
-          })}
+              </CardTitle>
+              <CardDescription className="flex-grow text-sm font-medium leading-6 text-slate-700 sm:text-base">
+                {currentQuestion?.question}
+              </CardDescription>
+            </CardHeader>
+          </Card>
 
-          <Button
-            variant="default"
-            className="mt-2"
-            size="lg"
-            onClick={handleNext}
-            disabled={selectedChoice === null || showResult}
-          >
-            {showResult ? (
-              selectedChoice === currentQuestion.correct ? (
-                "Correct!"
+          <div className="flex flex-col items-center justify-center w-full">
+            {currentQuestion.options.map((option, index) => {
+              let buttonVariant: "default" | "outline" | "destructive" =
+                "outline";
+              let buttonClass = "";
+
+              if (showResult) {
+                if (index === currentQuestion.correct) {
+                  buttonVariant = "default";
+                  buttonClass = "bg-green-500 hover:bg-green-600 text-white";
+                } else if (
+                  index === selectedChoice &&
+                  index !== currentQuestion.correct
+                ) {
+                  buttonVariant = "destructive";
+                }
+              } else if (selectedChoice === index) {
+                buttonVariant = "default";
+              }
+
+              return (
+                <Button
+                  key={index}
+                  variant={buttonVariant}
+                  className={cn(
+                    "mb-3 min-h-14 w-full justify-start rounded-xl px-3 py-3 text-sm transition-all duration-300",
+                    buttonClass,
+                  )}
+                  onClick={() => !showResult && setSelectedChoice(index)}
+                  disabled={showResult}
+                >
+                  <div className="flex items-center justify-start">
+                    <div className="mr-3 rounded-lg border bg-slate-800 px-2.5 py-1.5 text-xs text-white">
+                      {index + 1}
+                    </div>
+                    <div className="text-start">{option}</div>
+                  </div>
+                </Button>
+              );
+            })}
+
+            <Button
+              variant="default"
+              className="mt-1 min-h-11 rounded-xl bg-blue-600 text-sm hover:bg-blue-700"
+              size="lg"
+              onClick={handleNext}
+              disabled={selectedChoice === null || showResult}
+            >
+              {showResult ? (
+                selectedChoice === currentQuestion.correct ? (
+                  "Correct!"
+                ) : (
+                  "Incorrect!"
+                )
               ) : (
-                "Incorrect!"
-              )
-            ) : (
-              <div className="font-semibold flex items-center">
-                Next <ChevronRight className="w-4 h-4 ml-2" />
-              </div>
-            )}
-          </Button>
+                <div className="font-semibold flex items-center">
+                  Next <ChevronRight className="w-4 h-4 ml-2" />
+                </div>
+              )}
+            </Button>
+          </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 };
 

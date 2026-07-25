@@ -1,6 +1,6 @@
 "use client";
 import { useState, useRef } from "react";
-import { Book } from "lucide-react";
+import { ArrowRight, FileText, Link2, UploadCloud } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import { InlineSpinner } from "@/components/loading/LoadingPrimitives";
@@ -23,12 +23,12 @@ const ContentInput = () => {
 
     // Redirect to sign-in with callbackUrl pointing to the processing page
     router.push(
-      `/sign-in?callbackUrl=${encodeURIComponent("/process-content")}`
+      `/sign-in?callbackUrl=${encodeURIComponent("/process-content")}`,
     );
   };
 
   const handleFileUpload = async (
-    event: React.ChangeEvent<HTMLInputElement>
+    event: React.ChangeEvent<HTMLInputElement>,
   ) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -44,7 +44,7 @@ const ContentInput = () => {
 
       // Redirect to sign-in with callbackUrl pointing to the processing page
       router.push(
-        `/sign-in?callbackUrl=${encodeURIComponent("/process-content")}`
+        `/sign-in?callbackUrl=${encodeURIComponent("/process-content")}`,
       );
     };
     reader.onerror = () => {
@@ -59,128 +59,161 @@ const ContentInput = () => {
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
-      <div className="bg-white rounded-2xl shadow-lg border border-gray-200 overflow-hidden">
-        <div className="p-8">
-          <h3 className="text-2xl font-bold text-gray-900 text-center mb-8">
-            Create Your Classroom in 3 Easy Steps
-          </h3>
+    <section className="bg-white py-12">
+      <div className="mx-auto max-w-3xl px-4 sm:px-6">
+        <div className="mb-7 text-center">
+          <p className="mb-2 text-xs font-bold uppercase tracking-[0.2em] text-blue-600">
+            Try it with your content
+          </p>
+          <h2 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
+            Create your learning space
+          </h2>
+          <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-slate-600 sm:text-base">
+            Add a public web page or PDF and Aiversety will prepare the next
+            step for you.
+          </p>
+        </div>
 
-          {/* Show message for unauthenticated users */}
-          <div className="mb-6 p-4 bg-blue-50 border border-blue-200 rounded-lg">
-            <p className="text-blue-800 text-sm text-center">
-              📝 Start creating your spaces below. You'll be asked to sign in
-              before we process your content.
-            </p>
-          </div>
-
-          {/* Tab Navigation */}
-          <div className="flex rounded-lg bg-gray-100 p-1 mb-8">
-            <button
-              onClick={() => setActiveTab("url")}
-              className={`flex-1 py-3 px-4 rounded-md font-medium transition-colors ${
-                activeTab === "url"
-                  ? "bg-white text-blue-600 shadow-sm"
-                  : "text-gray-600 hover:text-gray-900"
-              }`}
-            >
-              📄 From URL
-            </button>
-            <button
-              onClick={() => setActiveTab("pdf")}
-              className={`flex-1 py-3 px-4 rounded-md font-medium transition-colors ${
-                activeTab === "pdf"
-                  ? "bg-white text-blue-600 shadow-sm"
-                  : "text-gray-600 hover:text-gray-900"
-              }`}
-            >
-              📁 Upload PDF
-            </button>
-          </div>
-
-          {/* URL Input */}
-          {activeTab === "url" && (
-            <div className="space-y-6">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Paste any URL (article, blog post, Wikipedia page, etc.)
-                </label>
-                <input
-                  type="url"
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  placeholder="https://example.com/article"
-                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                />
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl shadow-slate-200/60">
+          <div className="p-5 sm:p-6">
+            {/* Show message for unauthenticated users */}
+            <div className="mb-5 flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50/80 p-3.5">
+              <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
+                <FileText className="h-4 w-4" aria-hidden="true" />
               </div>
-              <div className="text-center">
-                <button
-                  onClick={handleUrlSubmit}
-                  disabled={!url || isLoading}
-                  className="inline-flex items-center justify-center gap-2 bg-green-600 text-white px-8 py-3 rounded-lg font-semibold hover:bg-green-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
-                >
-                  {isLoading && <InlineSpinner />}
-                  {isLoading ? "Processing..." : "Continue"}
-                </button>
-              </div>
+              <p className="text-sm leading-6 text-blue-900">
+                Start below. You&apos;ll be asked to sign in before your content
+                is processed.
+              </p>
             </div>
-          )}
 
-          {/* PDF Upload */}
-          {activeTab === "pdf" && (
-            <div className="space-y-6">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Upload a PDF document
-                </label>
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  onChange={handleFileUpload}
-                  accept="application/pdf"
-                  className="hidden"
-                />
-                <div
-                  onClick={() => {
-                    if (!isLoading) fileInputRef.current?.click();
-                  }}
-                  className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center hover:border-blue-400 transition-colors cursor-pointer"
-                  aria-busy={isLoading || undefined}
-                >
-                  <Book className="h-12 w-12 text-gray-400 mx-auto mb-4" />
-                  <p className="text-gray-600 mb-2">
-                    Drag and drop your PDF here, or
-                  </p>
+            {/* Tab Navigation */}
+            <div
+              className="mb-6 flex rounded-xl bg-slate-100 p-1"
+              role="tablist"
+              aria-label="Content source"
+            >
+              <button
+                onClick={() => setActiveTab("url")}
+                role="tab"
+                aria-selected={activeTab === "url"}
+                className={`flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                  activeTab === "url"
+                    ? "bg-white text-blue-700 shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <Link2 className="h-4 w-4" aria-hidden="true" />
+                From URL
+              </button>
+              <button
+                onClick={() => setActiveTab("pdf")}
+                role="tab"
+                aria-selected={activeTab === "pdf"}
+                className={`flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                  activeTab === "pdf"
+                    ? "bg-white text-blue-700 shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <UploadCloud className="h-4 w-4" aria-hidden="true" />
+                Upload PDF
+              </button>
+            </div>
+
+            {/* URL Input */}
+            {activeTab === "url" && (
+              <div className="space-y-5" role="tabpanel">
+                <div>
+                  <label
+                    htmlFor="landing-url"
+                    className="mb-2 block text-sm font-medium text-slate-700"
+                  >
+                    Paste any URL (article, blog post, Wikipedia page, etc.)
+                  </label>
+                  <input
+                    id="landing-url"
+                    type="url"
+                    value={url}
+                    onChange={(e) => setUrl(e.target.value)}
+                    placeholder="https://example.com/article"
+                    className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+                  />
+                </div>
+                <div className="flex justify-end">
                   <button
-                    className="inline-flex items-center justify-center gap-2 text-blue-600 hover:text-blue-700 font-medium"
-                    disabled={isLoading}
-                    type="button"
+                    onClick={handleUrlSubmit}
+                    disabled={!url || isLoading}
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-emerald-600/20 transition-all hover:-translate-y-0.5 hover:bg-emerald-700 disabled:translate-y-0 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2"
                   >
                     {isLoading && <InlineSpinner />}
-                    {isLoading ? "Preparing file..." : "browse files"}
+                    {isLoading ? "Processing..." : "Continue"}
+                    {!isLoading && (
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    )}
                   </button>
-                  <p className="text-sm text-gray-500 mt-2">
-                    Maximum file size: 10MB
-                  </p>
                 </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {/* Progress Indicator */}
-          {isLoading && (
-            <div className="mt-8 p-6 bg-blue-50 rounded-lg">
-              <div className="flex items-center justify-center space-x-3">
-                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-600"></div>
-                <span className="text-blue-700 font-medium">
-                  Processing your content...
-                </span>
+            {/* PDF Upload */}
+            {activeTab === "pdf" && (
+              <div className="space-y-5" role="tabpanel">
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-slate-700">
+                    Upload a PDF document
+                  </label>
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    onChange={handleFileUpload}
+                    accept="application/pdf"
+                    className="hidden"
+                  />
+                  <div
+                    onClick={() => {
+                      if (!isLoading) fileInputRef.current?.click();
+                    }}
+                    className="cursor-pointer rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-6 text-center transition-all hover:border-blue-400 hover:bg-blue-50/50"
+                    aria-busy={isLoading || undefined}
+                  >
+                    <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-white text-blue-600 shadow-sm">
+                      <UploadCloud className="h-5 w-5" aria-hidden="true" />
+                    </div>
+                    <p className="mb-1 text-sm font-medium text-slate-700">
+                      Choose a PDF to continue
+                    </p>
+                    <button
+                      className="inline-flex min-h-11 items-center justify-center gap-2 px-3 text-sm font-semibold text-blue-600 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                      disabled={isLoading}
+                      type="button"
+                    >
+                      {isLoading && <InlineSpinner />}
+                      {isLoading ? "Preparing file..." : "browse files"}
+                    </button>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Maximum file size: 10MB
+                    </p>
+                  </div>
+                </div>
               </div>
-            </div>
-          )}
+            )}
+
+            {/* Progress Indicator */}
+            {isLoading && (
+              <div className="mt-5 rounded-xl bg-blue-50 p-4">
+                <div className="flex items-center justify-center gap-3">
+                  <div className="h-5 w-5 animate-spin rounded-full border-2 border-blue-200 border-b-blue-600" />
+                  <span className="text-sm font-medium text-blue-700">
+                    Processing your content...
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 };
 

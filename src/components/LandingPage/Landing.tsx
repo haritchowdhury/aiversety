@@ -5,104 +5,56 @@ import SampleQuiz from "@/components/LandingPage/SampleQuiz";
 import Features from "@/components/LandingPage/Features";
 import Link from "next/link";
 import Image from "next/image";
+
 const Landing = () => {
   return (
-    <div className="min-h-screen bg-white pt-8">
-      {/*<Header />*/}
+    <main className="min-h-screen overflow-hidden bg-slate-50 pt-16 text-slate-950">
       <HeroSection />
       <ContentInput />
       <SampleQuiz />
       <Features />
 
-      {/* Footer */}
-      <footer className="bg-gray-200 text-gray-600 py-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-            <div>
-              <Link href={`/`}>
-                <div className="flex items-center text-gray-800 text-sm sm:text-lg font-bold">
+      <footer className="border-t border-slate-200 bg-white py-8 text-slate-600">
+        <div className="mx-auto max-w-5xl px-4 sm:px-6">
+          <div className="flex flex-col items-center justify-between gap-6 sm:flex-row">
+            <div className="max-w-md text-center sm:text-left">
+              <Link href="/" aria-label="Aiversety home">
+                <div className="mb-2 inline-flex items-center font-bold text-slate-900">
                   <Image
                     src="/image__1_-removebg-preview.png"
                     alt="Aiversety Logo"
                     width={128}
                     height={128}
-                    className="w-25 h-25 sm:w-36 sm:h-36"
+                    className="h-16 w-16 object-contain"
                   />
                 </div>
-              </Link>{" "}
-              <p className="text-gray-600">
+              </Link>
+              <p className="text-sm leading-6">
                 Transforming content into engaging activities for better
                 learning outcomes.
               </p>
             </div>
-
-            {/*  <div>
-              <h6 className="font-semibold mb-4">Product</h6>
-              <ul className="space-y-2 text-gray-400">
-                <li>
-                  <a href="#" className="hover:text-white">
-                    Features
-                  </a>
-                </li>
-                <li>
-                  <a href="#" className="hover:text-white">
-                    Pricing
-                  </a>
-                </li>
-                <li>
-                  <a href="#" className="hover:text-white">
-                    API
-                  </a>
-                </li>
-              </ul>
+            <div className="flex items-center gap-3">
+              <Link
+                href="/sign-in"
+                className="rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100 hover:text-blue-700"
+              >
+                Sign in
+              </Link>
+              <Link
+                href="/demo"
+                className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
+              >
+                Watch demo
+              </Link>
             </div>
-            <div>
-              <h6 className="font-semibold mb-4">Support</h6>
-              <ul className="space-y-2 text-gray-400">
-                <li>
-                  <a href="#" className="hover:text-white">
-                    Help Center
-                  </a>
-                </li>
-                <li>
-                  <a href="#" className="hover:text-white">
-                    Contact Us
-                  </a>
-                </li>
-                <li>
-                  <a href="#" className="hover:text-white">
-                    Tutorials
-                  </a>
-                </li>
-              </ul>
-            </div>
-            <div>
-              <h6 className="font-semibold mb-4">Company</h6>
-              <ul className="space-y-2 text-gray-400">
-                <li>
-                  <a href="#" className="hover:text-white">
-                    About
-                  </a>
-                </li>
-                <li>
-                  <a href="#" className="hover:text-white">
-                    Blog
-                  </a>
-                </li>
-                <li>
-                  <a href="#" className="hover:text-white">
-                    Careers
-                  </a>
-                </li>
-              </ul>
-            </div> */}
           </div>
-          <div className="border-t border-gray-800 mt-8 pt-8 text-center text-gray-800">
+          <div className="mt-6 border-t border-slate-200 pt-5 text-center text-xs text-slate-500">
             <p>&copy; 2025 Aiversety. All rights reserved.</p>
           </div>
         </div>
       </footer>
-    </div>
+    </main>
   );
 };
 
