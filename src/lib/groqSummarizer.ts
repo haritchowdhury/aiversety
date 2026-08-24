@@ -1,11 +1,12 @@
 import { ChatPromptTemplate } from "@langchain/core/prompts";
 import { ChatGroq } from "@langchain/groq";
+import { GROQ_MODEL } from "@/lib/groq";
 
 export async function summarizer(
   system_prompt: string,
   user_prompt: string | string[],
   document_text: string,
-  model: string = "llama-3.3-70b-versatile",
+  model: string = GROQ_MODEL,
   temperature: number = 1
 ) {
   try {

@@ -1,6 +1,7 @@
 import { ChatPromptTemplate } from "@langchain/core/prompts";
 import { ChatGroq } from "@langchain/groq";
 import { JsonOutputParser } from "@langchain/core/output_parsers";
+import { GROQ_MODEL } from "@/lib/groq";
 
 interface Question {
   question: string;
@@ -15,7 +16,7 @@ export async function strict_output(
   system_prompt: string,
   user_prompt: string | string[],
   document_text: string,
-  model: string = "llama-3.3-70b-versatile",
+  model: string = GROQ_MODEL,
   temperature: number = 1
 ) {
   try {

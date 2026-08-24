@@ -1,6 +1,7 @@
 import { ChatPromptTemplate } from "@langchain/core/prompts";
 import { ChatGroq } from "@langchain/groq";
 import { Message } from "@/lib/redisChat";
+import { GROQ_MODEL } from "@/lib/groq";
 
 /**
  * Chat completion function using langchain with conversational memory and citation tracking
@@ -19,7 +20,7 @@ export async function qaChain(
   document_text: string,
   chatHistory: Message[] = [],
   availableSources: string[] = [],
-  model: string = "llama-3.3-70b-versatile",
+  model: string = GROQ_MODEL,
   temperature: number = 1
 ) {
   try {
