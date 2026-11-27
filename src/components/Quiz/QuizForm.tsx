@@ -17,6 +17,8 @@ import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import { TopicCreationButton } from "@/components/Quiz/TopicCreation";
+import { TopicQuizChips } from "@/components/Quiz/TopicQuizChips";
+import { Game } from "@prisma/client";
 import axios, { AxiosError } from "axios";
 import { motion } from "framer-motion";
 import { buttonVariants } from "@/components/ui/button";
@@ -25,6 +27,7 @@ import { useTopics } from "@/hooks/useTopics";
 type Props = {
   topic: string;
   id: string;
+  games?: Game[];
   pollingEnabled?: boolean;
   pollingKey?: number;
   pollingBaseline?: string | null;
@@ -35,6 +38,7 @@ type Input = z.infer<typeof quizCreationSchema>;
 const QuizForm = ({
   topic: topicParam,
   id: uploadId,
+  games,
   pollingEnabled,
   pollingKey,
   pollingBaseline,
@@ -56,7 +60,6 @@ const QuizForm = ({
   });
 
   const topics = topicsData?.topics ?? [];
-  const completed = topicsData?.completed ?? [];
   const topicsCreated = isFetched && !topicsLoading;
 
   const form = useForm<Input>({
@@ -199,35 +202,14 @@ const QuizForm = ({
       )}
 
       {topics?.length > 0 && (
-        <div className="flex flex-col gap-1 p-1 w-full">
-          <p className="text-xs text-gray-400 font-medium">Suggested Topics:</p>
-          <div className="flex flex-wrap gap-1">
-            {topics?.map((topic, idx) => {
-              const isCompleted = completed.includes(topic);
-              if (topic) {
-                return (
-                  <Button
-                    key={idx}
-                    variant="outline"
-                    size="sm"
-                    className={`text-xs p-1 h-6 leading-none ${
-                      !isCompleted
-                        ? "bg-gray-300 text-gray-800 hover:bg-gray-400"
-                        : "bg-gray-600 text-gray-100 hover:bg-gray-700"
-                    }`}
-                    onClick={() => {
-                      form.setValue("topic", topic);
-                      form.setValue("amount", 3);
-                    }}
-                  >
-                    {topic}
-                  </Button>
-                );
-              }
-              return null;
-            })}
-          </div>
-        </div>
+        <TopicQuizChips
+          topics={topics}
+          games={games}
+          onSelectTopic={(topic) => {
+            form.setValue("topic", topic);
+            form.setValue("amount", 3);
+          }}
+        />
       )}
     </div>
   );

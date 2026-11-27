@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Input } from "@/components/ui/input";
-import { Upload, Send, Menu, X, Users, FileText } from "lucide-react";
+import { Upload, Send, Menu, X, Users } from "lucide-react";
 import {
   Tooltip,
   TooltipContent,
@@ -18,7 +18,6 @@ import { useToast } from "@/hooks/use-toast";
 import clsx from "clsx";
 import { Button } from "@/components/ui/button";
 import LeftSideBar from "@/components/Chat/LeftSideBar";
-import RightSideBar from "@/components/Chat/RightSideBar";
 import { Upload as PrismaUpload, Game } from "@prisma/client";
 import LinkSubmitDialog from "@/components/Chat/UpsertLink";
 import QuizForm from "@/components/Quiz/QuizForm";
@@ -41,7 +40,6 @@ type ChatProps = {
   sessionId?: string;
   namespace?: string;
   isPersonal?: boolean;
-  workspaces?: PrismaUpload[];
   games?: Game[];
   upload?: PrismaUpload;
 };
@@ -55,7 +53,6 @@ const Chat = ({
   sessionId,
   namespace,
   isPersonal,
-  workspaces,
   games,
   upload,
 }: ChatProps) => {
@@ -79,7 +76,6 @@ const Chat = ({
 
   // Mobile sidebar states
   const [leftSidebarOpen, setLeftSidebarOpen] = useState(false);
-  const [rightSidebarOpen, setRightSidebarOpen] = useState(false);
 
   // Refs for DOM interaction
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -91,6 +87,13 @@ const Chat = ({
       router.push("/sign-in");
     }
   }, [userId, router]);
+
+  // Refresh server-fetched games when returning from quiz / statistics
+  useEffect(() => {
+    const refreshGames = () => router.refresh();
+    window.addEventListener("focus", refreshGames);
+    return () => window.removeEventListener("focus", refreshGames);
+  }, [router]);
 
   // Fetch existing chat history
   useEffect(() => {
@@ -133,7 +136,6 @@ const Chat = ({
     const handleResize = () => {
       if (window.innerWidth >= 768) {
         setLeftSidebarOpen(false);
-        setRightSidebarOpen(false);
       }
     };
 
@@ -344,15 +346,7 @@ const Chat = ({
           {namespace === "undefined" ? "New Chat" : "Document Chat"}
         </div>
 
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => setRightSidebarOpen(!rightSidebarOpen)}
-          className="text-gray-800 hover:text-white hover:bg-gray-800"
-        >
-          <FileText className="h-4 w-4 mr-2" />
-          Files
-        </Button>
+        <div className="w-14" aria-hidden />
       </div>
 
       {/* Left Sidebar - Desktop always visible, Mobile overlay */}
@@ -361,6 +355,7 @@ const Chat = ({
           namespace={namespace}
           isPersonal={isPersonal}
           upload={upload}
+          games={games}
           currentUserId={userId}
           topicsPollingEnabled={topicsPollingEnabled}
           topicsPollingKey={topicsPollingKey}
@@ -384,7 +379,7 @@ const Chat = ({
               animate={{ x: 0 }}
               exit={{ x: -256 }}
               transition={{ type: "spring", damping: 30, stiffness: 300 }}
-              className="md:hidden fixed left-0 top-0 bottom-0 z-50 w-64"
+              className="md:hidden fixed left-0 top-0 bottom-0 z-50 w-80 max-w-[90vw]"
             >
               <div className="h-full bg-gradient-to-br from-blue-50 to-green-50 border-r border-gray-800 flex flex-col">
                 <div className="p-4 border-b border-gray-200 flex items-center justify-between flex-shrink-0">
@@ -409,12 +404,17 @@ const Chat = ({
                         <QuizForm
                           topic=""
                           id={namespace}
+                          games={games}
                           pollingEnabled={topicsPollingEnabled}
                           pollingKey={topicsPollingKey}
                           pollingBaseline={topicsPollingBaseline}
                         />
                       ) : (
-                        <CommunityQuizForm topic="" id={namespace} />
+                        <CommunityQuizForm
+                          topic=""
+                          id={namespace}
+                          games={games}
+                        />
                       )}
                     </div>
                   )}
@@ -572,49 +572,6 @@ const Chat = ({
         </Card>
       </div>
 
-      {/* Right Sidebar - Desktop always visible, Mobile overlay */}
-      <div className="hidden md:flex">
-        <RightSideBar workspaces={workspaces} games={games} />
-      </div>
-
-      {/* Mobile Right Sidebar Overlay */}
-      <AnimatePresence>
-        {rightSidebarOpen && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="md:hidden fixed inset-0 bg-black bg-opacity-50 z-40"
-              onClick={() => setRightSidebarOpen(false)}
-            />
-            <motion.div
-              initial={{ x: 256 }}
-              animate={{ x: 0 }}
-              exit={{ x: 256 }}
-              transition={{ type: "spring", damping: 30, stiffness: 300 }}
-              className="md:hidden fixed right-0 top-0 bottom-0 z-50 w-64"
-            >
-              <div className="h-full bg-gradient-to-br from-blue-50 to-green-50 border-l border-gray-200">
-                <div className="p-4 border-b border-gray-200 flex items-center justify-between">
-                  <h2 className="text-lg font-medium text-gray-800">
-                    Your Files
-                  </h2>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setRightSidebarOpen(false)}
-                    className="text-gray-400 hover:text-white"
-                  >
-                    <X className="h-4 w-4" />
-                  </Button>
-                </div>
-                <RightSideBar workspaces={workspaces} games={games} />
-              </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
     </div>
   );
 };

@@ -2,7 +2,7 @@ import QuizForm from "@/components/Quiz/QuizForm";
 import CommunityQuizForm from "@/components/Quiz/CommunityQuizForm";
 import { CardHeader, CardTitle } from "@/components/ui/card";
 import { MessageSquare, Edit3, Check, X, FileText } from "lucide-react";
-import { Upload } from "@prisma/client";
+import { Game, Upload } from "@prisma/client";
 import { useToast } from "@/hooks/use-toast";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ type Props = {
   namespace: string;
   isPersonal: boolean;
   upload?: Upload;
+  games?: Game[];
   currentUserId?: string;
   topicsPollingEnabled?: boolean;
   topicsPollingKey?: number;
@@ -20,6 +21,7 @@ function LeftSideBar({
   namespace,
   isPersonal,
   upload,
+  games,
   currentUserId,
   topicsPollingEnabled,
   topicsPollingKey,
@@ -83,7 +85,7 @@ function LeftSideBar({
   };
 
   return (
-    <div className="hidden md:flex flex-col w-64 flex-shrink-0 border-r border-gray-200 bg-gradient-to-br from-blue-50 to-green-50 h-full overflow-hidden">
+    <div className="hidden md:flex flex-col w-80 lg:w-96 flex-shrink-0 border-r border-gray-200 bg-gradient-to-br from-blue-50 to-green-50 h-full overflow-hidden">
       {/* Upload Name Section */}
       {upload && (
         <div className="px-4 py-3 border-b border-gray-200 bg-white/50">
@@ -156,12 +158,13 @@ function LeftSideBar({
               <QuizForm
                 topic=""
                 id={namespace}
+                games={games}
                 pollingEnabled={topicsPollingEnabled}
                 pollingKey={topicsPollingKey}
                 pollingBaseline={topicsPollingBaseline}
               />
             ) : (
-              <CommunityQuizForm topic="" id={namespace} />
+              <CommunityQuizForm topic="" id={namespace} games={games} />
             )}
           </div>
         ) : (

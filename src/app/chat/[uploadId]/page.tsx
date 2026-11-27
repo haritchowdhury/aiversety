@@ -48,19 +48,6 @@ const ChatPage = async ({ params }: { params: Params }) => {
     }
   }
 
-  let Uploads: Upload[];
-  if (personal) {
-    Uploads = await db.upload.findMany({
-      where: { userId: session?.user.id, private: true, isDeleted: false },
-      orderBy: { timeStarted: "desc" },
-    });
-  } else {
-    Uploads = await db.upload.findMany({
-      where: { userId: session?.user.id, private: false, isDeleted: false },
-      orderBy: { timeStarted: "desc" },
-    });
-  }
-
   const Games: Game[] = await db.game.findMany({
     where: { userId: session?.user.id, uploadId: uploadId },
     orderBy: { timeStarted: "desc" },
@@ -76,7 +63,6 @@ const ChatPage = async ({ params }: { params: Params }) => {
           isPersonal={personal}
           userId={session?.user.id}
           publisher={publisher}
-          workspaces={Uploads}
           games={Games}
           upload={lastUpload}
         />

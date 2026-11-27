@@ -25,7 +25,6 @@ interface ChatWrapperProps {
   isPersonal: boolean;
   userId: string;
   publisher: string;
-  workspaces: Upload[];
   games: Game[];
   upload: Upload;
 }
@@ -37,7 +36,6 @@ export default function ChatWrapper({
   isPersonal,
   userId,
   publisher,
-  workspaces,
   games,
   upload,
 }: ChatWrapperProps) {
@@ -126,7 +124,6 @@ export default function ChatWrapper({
         isPersonal={isPersonal}
         userId={userId}
         publisher={publisher}
-        workspaces={workspaces}
         games={games}
         upload={upload}
       />
@@ -141,7 +138,6 @@ export default function ChatWrapper({
       isPersonal={isPersonal}
       userId={userId}
       publisher={publisher}
-      workspaces={workspaces}
       games={games}
       upload={upload}
     />
