@@ -5,69 +5,61 @@ export const fetchCache = "force-no-store";
 export const maxDuration = 60;
 
 import { NextRequest, NextResponse } from "next/server";
-import { PDFLoader } from "@langchain/community/document_loaders/fs/pdf";
-import { Index } from "@upstash/vector";
-import { updateUpstash, deleteUpstash } from "@/lib/upstash";
 import db from "@/lib/db/db";
 import { v4 as uuid } from "uuid";
 import { auth } from "@/lib/auth";
 import { uploadValidator } from "@/lib/validation/upload-validation";
-import { uploadPdfToBlob } from "@/lib/blob-storage";
+import { uploadPdfToBlob, deleteBlobFile } from "@/lib/blob-storage";
 import { publishPdfJob, publishDeleteJob } from "@/lib/qstash";
-import { ProcessingStatus } from "@prisma/client";
-
-const index = new Index({
-  url: process.env.UPSTASH_VECTOR_REST_URL,
-  token: process.env.UPSTASH_VECTOR_REST_TOKEN,
-});
-
-function filterStringsOnly(topics) {
-  return topics.filter((item) => typeof item === "string");
-}
-
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
-  return Promise.race([
-    promise,
-    new Promise<T>((_, reject) =>
-      setTimeout(() => reject(new Error("TIMEOUT")), timeoutMs)
-    ),
-  ]);
-}
+import { DocumentSourceType, ProcessingStatus } from "@prisma/client";
+import { getPdfPageCount } from "@/lib/pdf-extractor";
 
 /*
- * Endpoint to create a chat room with background processing
+ * Endpoint to create a chat room (or add a PDF to an existing one) with background processing
  */
 export async function POST(request: NextRequest) {
   const data = await request.formData();
   let namespace = data.get("namespace") as string;
-  let personal = data.get("private") as string;
-  let customName = data.get("name") as string;
-  let description = data.get("description") as string;
+  const personal = data.get("private") as string;
+  const customName = data.get("name") as string;
+  const description = data.get("description") as string;
 
-  let uploadId: string;
+  let uploadId: string | undefined;
+  let documentId: string | undefined;
   let isNewUpload = false;
 
-  const file = data.get("file") as File;
-  const baseName = file.name.replace(/\.[^/.]+$/, "");
+  const file = data.get("file") as File | null;
 
   const session = await auth();
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   const userId = String(session.user.id);
 
-  if (!file) return new Response(null, { status: 400 });
+  if (!file) {
+    return NextResponse.json({ error: "PDF file is required" }, { status: 400 });
+  }
 
-  // Quick validation for PDF type and size (lightweight checks only)
-  const arrayBuffer = await file.arrayBuffer();
-  const fileSource = new Blob([arrayBuffer], { type: file.type });
-  const loader = new PDFLoader(fileSource, {
-    splitPages: true,
-  });
-  const docs = await loader.load();
+  const baseName = file.name.replace(/\.[^/.]+$/, "").trim() || "Untitled PDF";
+
+  // Lightweight validation: verify valid PDF and count pages
+  let pageCount = 0;
+  try {
+    const arrayBuffer = await file.arrayBuffer();
+    pageCount = await getPdfPageCount(new Uint8Array(arrayBuffer));
+  } catch (pdfErr) {
+    console.error("Invalid PDF upload:", pdfErr);
+    return NextResponse.json(
+      { error: "Unable to read PDF file. Please upload a valid PDF." },
+      { status: 400 }
+    );
+  }
 
   // Use the validation service
   const validationResult = await uploadValidator.validateAll({
     userId,
     userEmail: session?.user.email,
-    docsLength: docs.length,
+    docsLength: pageCount,
     // Uncomment these to enable validation:
     // skipRateLimit: false,
     // skipSpaceLimit: false,
@@ -85,41 +77,61 @@ export async function POST(request: NextRequest) {
   uploadId = namespace;
 
   try {
-    // Create or update Upload record
-    if (namespace === "undefined") {
-      // Create new upload
-      const Upload = await db.upload.create({
+    // Create new classroom or verify ownership of existing classroom
+    if (!namespace || namespace === "undefined") {
+      const createdUpload = await db.upload.create({
         data: {
           id: uuid(),
           timeStarted: new Date(),
-          name: customName || baseName,
+          name: customName?.trim() || baseName,
           description: description || "",
           userId: userId,
-          private: personal === "true" ? true : false,
+          private: personal === "true",
           isDeleted: false,
           processingStatus: ProcessingStatus.PENDING,
         },
       });
 
-      uploadId = Upload.id;
+      uploadId = createdUpload.id;
       namespace = uploadId;
       isNewUpload = true;
     } else {
-      // Adding to existing upload - set status to PENDING so frontend can poll for completion
       uploadId = namespace;
-      await db.upload.update({
+      const existingUpload = await db.upload.findUnique({
         where: { id: uploadId },
-        data: { processingStatus: ProcessingStatus.PENDING },
+        select: { id: true, userId: true, isDeleted: true },
       });
+
+      if (!existingUpload || existingUpload.isDeleted) {
+        return NextResponse.json({ error: "Upload not found" }, { status: 404 });
+      }
+      if (existingUpload.userId !== userId) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
     }
 
-    // Upload PDF to temporary blob storage
-    await uploadPdfToBlob(file, uploadId);
+    // Create per-document record (display name = filename only)
+    const createdDocument = await db.uploadDocument.create({
+      data: {
+        uploadId,
+        name: baseName,
+        sourceType: DocumentSourceType.PDF,
+        content: "",
+        contentFormat: "markdown",
+        pageCount,
+        processingStatus: ProcessingStatus.PENDING,
+      },
+    });
+    documentId = createdDocument.id;
+
+    // Upload PDF to temporary blob storage keyed by documentId to prevent collisions
+    await uploadPdfToBlob(file, documentId);
 
     // Publish background job to QStash
     await publishPdfJob({
       type: "pdf",
       uploadId,
+      documentId,
       userId,
       fileName: baseName,
     });
@@ -127,25 +139,35 @@ export async function POST(request: NextRequest) {
     // Increment request count
     await uploadValidator.incrementRequestCount(userId);
 
-    // Return 202 Accepted with uploadId
+    // Return 202 Accepted with uploadId & documentId
     return NextResponse.json(
       {
         uploadId,
+        documentId,
         status: "processing",
         message: "Upload started. Processing in background.",
       },
       { status: 202 }
     );
-
   } catch (err) {
     console.error("Upload error:", err);
 
-    // Clean up on error - only delete if we created a new upload
+    if (documentId) {
+      await deleteBlobFile(documentId);
+    }
+
+    // Clean up on error
     if (uploadId && isNewUpload) {
       try {
         await db.upload.delete({ where: { id: uploadId } });
       } catch (deleteErr) {
         console.error("Failed to clean up failed upload:", deleteErr);
+      }
+    } else if (documentId) {
+      try {
+        await db.uploadDocument.delete({ where: { id: documentId } });
+      } catch (deleteErr) {
+        console.error("Failed to clean up failed document:", deleteErr);
       }
     }
 
@@ -215,6 +237,9 @@ export async function DELETE(request: Request) {
       { status: 202 }
     );
   } catch (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Deletion failed" },
+      { status: 500 }
+    );
   }
 }

@@ -1,13 +1,14 @@
 /**
  * QStash Worker Endpoint
  *
- * Handles background processing of PDF uploads and URL scraping.
- * Called by QStash (or directly in development mode) to process uploads asynchronously.
+ * Handles background processing of PDF uploads, URL scraping, and deletions.
+ * Extracts formatted Markdown (with hyperlinks) into UploadDocument and indexes
+ * vectors + quiz topics into Upstash & Postgres.
  */
 
 import { NextResponse } from "next/server";
 import { Index } from "@upstash/vector";
-import { PDFLoader } from "@langchain/community/document_loaders/fs/pdf";
+import { Document } from "langchain/document";
 import { verifyOrReturnError } from "@/lib/qstash-verify";
 import { getPdfFromBlob, deleteBlobFile } from "@/lib/blob-storage";
 import {
@@ -16,15 +17,17 @@ import {
   deleteUpstash,
 } from "@/lib/upstash";
 import { UploadJobPayload } from "@/lib/qstash";
-import { scrapeWebpage } from "@/lib/cheerio";
+import { scrapeWebpageRich } from "@/lib/cheerio";
+import { extractPdfWithFormatting } from "@/lib/pdf-extractor";
+import { deriveUrlDocumentName } from "@/lib/document-utils";
 import db from "@/lib/db/db";
-import { ProcessingStatus } from "@prisma/client";
+import { DocumentSourceType, ProcessingStatus } from "@prisma/client";
 import { z } from "zod";
-import { auth } from "@/lib/auth";
 
 const UploadJobPayloadSchema = z.object({
   type: z.enum(["pdf", "url", "delete"]),
-  uploadId: z.string().uuid(),
+  uploadId: z.string().min(1),
+  documentId: z.string().min(1).optional(),
   userId: z.string(),
   fileName: z.string().optional(),
   url: z.string().url().optional(),
@@ -39,13 +42,15 @@ const index = new Index({
 });
 
 // Increase timeout for long-running processing
-export const maxDuration = 60; // 1 minutes
+export const maxDuration = 60; // 1 minute
 
 /**
  * POST handler - Process upload jobs
  */
 export async function POST(request: Request) {
   let uploadId: string | undefined;
+  let documentId: string | undefined;
+  let parentWasAlreadyCompleted = false;
 
   try {
     // 1. Read the raw body for signature verification
@@ -64,7 +69,7 @@ export async function POST(request: Request) {
       }
 
       payload = validation.data as UploadJobPayload;
-    } catch (error) {
+    } catch {
       return NextResponse.json(
         { error: "Invalid JSON payload" },
         { status: 400 }
@@ -79,35 +84,14 @@ export async function POST(request: Request) {
 
     // 3. Extract job details from validated payload
     uploadId = payload.uploadId;
-    const { type, userId } = payload;
+    documentId = "documentId" in payload ? payload.documentId : undefined;
+    const { type } = payload;
 
-    console.log(`[Worker] Processing ${type} job for upload ${uploadId}`);
+    console.log(
+      `[Worker] Processing ${type} job for upload ${uploadId}${documentId ? ` (doc ${documentId})` : ""}`
+    );
 
-    // 4. Update status to PROCESSING
-    await db.upload.update({
-      where: { id: uploadId },
-      data: {
-        processingStatus: ProcessingStatus.PROCESSING,
-        processingStartedAt: new Date(),
-      },
-    });
-
-    // 5. Route to appropriate processor
-    let topics: string[];
-    let vectorCount = 0;
-
-    if (type === "pdf") {
-      // Process PDF upload
-      const result = await processPdfUpload(payload, index);
-      topics = result.topics;
-      vectorCount = result.vectorCount;
-    } else if (type === "url") {
-      // Process URL scraping
-      const result = await processUrlScraping(payload, index);
-      topics = result.topics;
-      vectorCount = result.vectorCount;
-    } else if (type === "delete") {
-      // Process deletion
+    if (type === "delete") {
       await processDelete(payload, index);
       console.log(`[Worker] Successfully deleted upload ${uploadId}`);
       return NextResponse.json({
@@ -115,14 +99,58 @@ export async function POST(request: Request) {
         uploadId,
         message: "Deletion completed successfully",
       });
+    }
+
+    // 4. Inspect parent upload status so adding to an existing COMPLETED classroom
+    // does not interrupt the live chat room
+    const existingUpload = await db.upload.findUnique({
+      where: { id: uploadId },
+      select: { processingStatus: true, options: true, vectorCount: true },
+    });
+
+    parentWasAlreadyCompleted =
+      existingUpload?.processingStatus === ProcessingStatus.COMPLETED;
+
+    if (!parentWasAlreadyCompleted) {
+      await db.upload.update({
+        where: { id: uploadId },
+        data: {
+          processingStatus: ProcessingStatus.PROCESSING,
+          processingStartedAt: new Date(),
+        },
+      });
+    }
+
+    if (documentId) {
+      await db.uploadDocument.update({
+        where: { id: documentId },
+        data: {
+          processingStatus: ProcessingStatus.PROCESSING,
+          errorMessage: null,
+        },
+      });
+    }
+
+    // 5. Route to appropriate processor
+    let topics: string[];
+    let vectorCount = 0;
+
+    if (type === "pdf") {
+      const result = await processPdfUpload(payload, index);
+      topics = result.topics;
+      vectorCount = result.vectorCount;
+    } else if (type === "url") {
+      const result = await processUrlScraping(payload, index);
+      topics = result.topics;
+      vectorCount = result.vectorCount;
     } else {
       throw new Error(`Unknown job type: ${type}`);
     }
 
-    // 6. Merge with existing topics and update status to COMPLETED
+    // 6. Merge with existing topics and update parent Upload
     const foundUpload = await db.upload.findUnique({
       where: { id: uploadId },
-      select: { options: true },
+      select: { options: true, vectorCount: true },
     });
 
     let existingTopics: string[] = [];
@@ -134,43 +162,63 @@ export async function POST(request: Request) {
       }
     }
 
-    // Merge and deduplicate topics
     const allTopics = [...new Set([...topics, ...existingTopics])];
     const filteredTopics = allTopics.filter((item) => typeof item === "string");
+    const totalVectors = (foundUpload?.vectorCount || 0) + vectorCount;
 
     await db.upload.update({
       where: { id: uploadId },
       data: {
         processingStatus: ProcessingStatus.COMPLETED,
         processingCompletedAt: new Date(),
-        vectorCount,
-        options: JSON.stringify(filteredTopics), // Store topics as JSON string
+        vectorCount: totalVectors,
+        options: JSON.stringify(filteredTopics),
       },
     });
 
     console.log(
-      `[Worker] Successfully processed upload ${uploadId}, ${vectorCount} vectors, ${filteredTopics.length} topics`
+      `[Worker] Successfully processed upload ${uploadId}, ${vectorCount} new vectors, ${filteredTopics.length} topics`
     );
 
     return NextResponse.json({
       success: true,
       uploadId,
-      vectorCount,
+      documentId,
+      vectorCount: totalVectors,
       topicsCount: filteredTopics.length,
     });
   } catch (error) {
     console.error("[Worker] Error processing upload:", error);
+    const errorMessage =
+      error instanceof Error ? error.message : "Unknown error occurred";
 
-    // Update status to FAILED if we have an uploadId
-    if (uploadId) {
+    // Mark per-document row as FAILED
+    if (documentId) {
+      try {
+        await db.uploadDocument.update({
+          where: { id: documentId },
+          data: {
+            processingStatus: ProcessingStatus.FAILED,
+            errorMessage,
+          },
+        });
+      } catch (dbError) {
+        console.error(
+          "[Worker] Failed to update document error status:",
+          dbError
+        );
+      }
+    }
+
+    // Only fail the parent classroom if it wasn't already COMPLETED
+    if (uploadId && !parentWasAlreadyCompleted) {
       try {
         await db.upload.update({
           where: { id: uploadId },
           data: {
             processingStatus: ProcessingStatus.FAILED,
             processingCompletedAt: new Date(),
-            errorMessage:
-              error instanceof Error ? error.message : "Unknown error occurred",
+            errorMessage,
           },
         });
       } catch (dbError) {
@@ -178,14 +226,12 @@ export async function POST(request: Request) {
       }
     }
 
-    // Return 500 so QStash will retry (only in production)
-    // In dev mode, we want to see the error immediately
     const isDevMode = request.headers.get("x-dev-mode") === "true";
     if (isDevMode) {
       return NextResponse.json(
         {
           success: false,
-          error: error instanceof Error ? error.message : "Processing failed",
+          error: errorMessage,
         },
         { status: 500 }
       );
@@ -197,41 +243,80 @@ export async function POST(request: Request) {
 }
 
 /**
- * Process a PDF upload job
+ * Process a PDF upload job: extract formatted Markdown + hyperlinks, save to DB,
+ * and embed text into Upstash Vector.
  */
 async function processPdfUpload(
   payload: UploadJobPayload & { type: "pdf" },
   index: Index
 ): Promise<{ topics: string[]; vectorCount: number }> {
-  const { uploadId, userId, fileName } = payload;
+  const { uploadId, documentId, userId, fileName } = payload;
+  const storageKey = documentId || uploadId;
 
   console.log(`[Worker] Processing PDF: ${fileName}`);
 
   // 1. Retrieve PDF from blob storage
-  const pdfBuffer = await getPdfFromBlob(uploadId);
+  const pdfBuffer = await getPdfFromBlob(storageKey);
 
-  // 2. Convert Buffer to Blob (via Uint8Array for TypeScript compatibility)
-  const pdfBlob = new Blob([new Uint8Array(pdfBuffer)], {
-    type: "application/pdf",
-  });
+  // 2. Extract formatted Markdown (with hyperlinks & styles) and per-page text
+  const extracted = await extractPdfWithFormatting(pdfBuffer);
 
-  // 3. Load PDF with LangChain
-  const loader = new PDFLoader(pdfBlob, { splitPages: true });
-  const docs = await loader.load();
+  console.log(
+    `[Worker] Extracted PDF (${extracted.pageCount} pages, ${extracted.markdown.length} chars of Markdown)`
+  );
 
-  console.log(`[Worker] Loaded PDF with ${docs.length} pages`);
+  // 3. Build LangChain Document[] for vector indexing & citations
+  const docs = extracted.pages
+    .filter((p) => p.text.trim().length > 0)
+    .map(
+      (p) =>
+        new Document({
+          pageContent: p.text,
+          metadata: {
+            loc: { pageNumber: p.pageNumber },
+            fileName,
+          },
+        })
+    );
 
-  // 4. Process with existing updateUpstash function
-  const topics = await updateUpstash(index, uploadId, docs, fileName, userId);
+  // 4. Upsert embeddings & generate quiz topics
+  const topics =
+    docs.length > 0
+      ? await updateUpstash(index, uploadId, docs, fileName, userId)
+      : [];
 
-  // 5. Calculate vector count (estimate based on pages and average chunks)
-  // Each page is split into ~2000 char chunks with 200 overlap
-  // Average PDF page has ~500-1000 words = ~3000-6000 chars
-  // So roughly 2-3 chunks per page on average
-  const vectorCount = docs.length * 2; // Rough estimate
+  // 5. Persist formatted plaintext document and mark COMPLETED
+  if (documentId) {
+    await db.uploadDocument.update({
+      where: { id: documentId },
+      data: {
+        content: extracted.markdown,
+        contentFormat: "markdown",
+        pageCount: extracted.pageCount,
+        charCount: extracted.markdown.length,
+        processingStatus: ProcessingStatus.COMPLETED,
+        errorMessage: null,
+      },
+    });
+  } else {
+    await db.uploadDocument.create({
+      data: {
+        uploadId,
+        name: fileName || "Untitled PDF",
+        sourceType: DocumentSourceType.PDF,
+        content: extracted.markdown,
+        contentFormat: "markdown",
+        pageCount: extracted.pageCount,
+        charCount: extracted.markdown.length,
+        processingStatus: ProcessingStatus.COMPLETED,
+      },
+    });
+  }
 
-  // 6. Clean up blob storage
-  await deleteBlobFile(uploadId);
+  const vectorCount = docs.length * 2;
+
+  // 6. Clean up temporary Redis blob
+  await deleteBlobFile(storageKey);
 
   console.log(
     `[Worker] PDF processing complete, generated ${topics.length} topics`
@@ -241,32 +326,35 @@ async function processPdfUpload(
 }
 
 /**
- * Process a URL scraping job
+ * Process a URL scraping job: extract formatted Markdown + hyperlinks, save to DB,
+ * and embed into Upstash Vector.
  */
 async function processUrlScraping(
   payload: UploadJobPayload & { type: "url" },
   index: Index
 ): Promise<{ topics: string[]; vectorCount: number }> {
-  const { uploadId, userId, url } = payload;
+  const { uploadId, documentId, userId, url } = payload;
 
   console.log(`[Worker] Scraping URL: ${url}`);
 
-  // 1. Scrape the webpage
-  const scrapedText = await scrapeWebpage(url);
+  // 1. Scrape webpage into Markdown (with hyperlinks & formatting)
+  const scraped = await scrapeWebpageRich(url);
+  const resolvedName = deriveUrlDocumentName(url, scraped.title);
 
-  // 2. Split into 7000-char chunks (same as original scraper API)
+  // 2. Split into 7000-char chunks for Upstash Vector indexing
   const chunkSize = 7000;
   const textChunks: string[] = [];
+  const sourceText = scraped.markdown;
 
-  for (let i = 0; i < scrapedText.length; i += chunkSize) {
-    textChunks.push(scrapedText.slice(i, i + chunkSize));
+  for (let i = 0; i < sourceText.length; i += chunkSize) {
+    textChunks.push(sourceText.slice(i, i + chunkSize));
   }
 
   console.log(
     `[Worker] Split scraped content into ${textChunks.length} chunks`
   );
 
-  // 3. Process with existing updateUpstashWithUrl function
+  // 3. Upsert embeddings & generate quiz topics
   const topics = await updateUpstashWithUrl(
     index,
     uploadId,
@@ -275,9 +363,35 @@ async function processUrlScraping(
     userId
   );
 
-  // 4. Calculate vector count (estimate based on chunks)
-  // Each 7000-char chunk is split into ~2000 char chunks with 200 overlap
-  // So roughly 4-5 vectors per 7000-char chunk
+  // 4. Persist formatted Markdown document and mark COMPLETED
+  if (documentId) {
+    await db.uploadDocument.update({
+      where: { id: documentId },
+      data: {
+        name: resolvedName,
+        sourceUrl: url,
+        content: scraped.markdown,
+        contentFormat: "markdown",
+        charCount: scraped.markdown.length,
+        processingStatus: ProcessingStatus.COMPLETED,
+        errorMessage: null,
+      },
+    });
+  } else {
+    await db.uploadDocument.create({
+      data: {
+        uploadId,
+        name: resolvedName,
+        sourceType: DocumentSourceType.URL,
+        sourceUrl: url,
+        content: scraped.markdown,
+        contentFormat: "markdown",
+        charCount: scraped.markdown.length,
+        processingStatus: ProcessingStatus.COMPLETED,
+      },
+    });
+  }
+
   const vectorCount = textChunks.length * 4;
 
   console.log(
@@ -294,14 +408,10 @@ async function processDelete(
   payload: UploadJobPayload & { type: "delete" },
   index: Index
 ): Promise<void> {
-  const session = await auth();
-
-  const { uploadId, userId, sessionId } = payload;
+  const { uploadId, sessionId } = payload;
 
   console.log(`[Worker] Processing deletion for upload ${uploadId}`);
 
-  // Perform the heavy deletion operation
-  // This deletes vectors from Upstash Vector and cleans up Redis cache
   await deleteUpstash(index, uploadId, sessionId);
 
   console.log(`[Worker] Deletion complete for upload ${uploadId}`);

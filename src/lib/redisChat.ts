@@ -1,12 +1,9 @@
 import { Redis } from "@upstash/redis";
+import { v4 as uuid } from "uuid";
+import type { ChatMessage } from "@/types/chat";
 
-// Message type definition
-export type Message = {
-  role: "user" | "assistant";
-  content: string;
-  timestamp?: number;
-  sources: string[];
-};
+// Re-export ChatMessage as Message for backwards compatibility
+export type Message = ChatMessage;
 
 // Initialize Upstash Redis client
 const redis = new Redis({
@@ -15,7 +12,7 @@ const redis = new Redis({
 });
 
 /**
- * Save a message to the user's chat history in Redis: Not required in current scope
+ * Save a message to the user's chat history in Redis
  * @param userId - The user's ID
  * @param message - The message to save
  */
@@ -26,15 +23,20 @@ export async function saveMessage(
   try {
     const chatHistoryKey = `chat:history:${userId}`;
 
-    // Add timestamp if not provided
-    const messageWithTimestamp = {
-      ...message,
+    // Preserve or generate id, attach timestamp and default sources, and only persist references if defined
+    const messageToSave: Message = {
+      id: message.id || uuid(),
+      role: message.role,
+      content: message.content,
       timestamp: message.timestamp || Date.now(),
-      sources: message.sources,
+      sources: Array.isArray(message.sources) ? message.sources : [],
+      ...(message.references !== undefined
+        ? { references: message.references }
+        : {}),
     };
 
     // Serialize message to JSON
-    const serialized = JSON.stringify(messageWithTimestamp);
+    const serialized = JSON.stringify(messageToSave);
 
     // Add to the beginning of the list (LPUSH inserts at the beginning)
     await redis.lpush(chatHistoryKey, serialized);

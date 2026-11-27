@@ -20,12 +20,12 @@ const BLOB_TTL = 3600; // 1 hour in seconds
 /**
  * Upload a PDF file to temporary storage
  * @param file - The File object from FormData
- * @param uploadId - The upload ID to use as the storage key
- * @returns The storage key
+ * @param storageKey - Unique key (typically documentId, or uploadId for legacy callers)
+ * @returns The Redis storage key
  */
 export async function uploadPdfToBlob(
   file: File,
-  uploadId: string
+  storageKey: string
 ): Promise<string> {
   try {
     // Convert File to Buffer
@@ -36,10 +36,10 @@ export async function uploadPdfToBlob(
     const base64Data = buffer.toString("base64");
 
     // Store in Redis with TTL
-    const key = `${BLOB_PREFIX}${uploadId}`;
+    const key = `${BLOB_PREFIX}${storageKey}`;
     await redis.setex(key, BLOB_TTL, base64Data);
 
-    console.log(`[Blob Storage] Uploaded PDF for upload ${uploadId}, size: ${buffer.length} bytes`);
+    console.log(`[Blob Storage] Uploaded PDF for key ${storageKey}, size: ${buffer.length} bytes`);
 
     return key;
   } catch (error) {
@@ -50,22 +50,22 @@ export async function uploadPdfToBlob(
 
 /**
  * Retrieve a PDF file from temporary storage
- * @param uploadId - The upload ID
+ * @param storageKey - The documentId or uploadId used when storing the blob
  * @returns The PDF file as a Buffer
  */
-export async function getPdfFromBlob(uploadId: string): Promise<Buffer> {
+export async function getPdfFromBlob(storageKey: string): Promise<Buffer> {
   try {
-    const key = `${BLOB_PREFIX}${uploadId}`;
+    const key = `${BLOB_PREFIX}${storageKey}`;
     const base64Data = await redis.get<string>(key);
 
     if (!base64Data) {
-      throw new Error(`PDF not found in temporary storage for upload ${uploadId}`);
+      throw new Error(`PDF not found in temporary storage for key ${storageKey}`);
     }
 
     // Convert base64 back to Buffer
     const buffer = Buffer.from(base64Data, "base64");
 
-    console.log(`[Blob Storage] Retrieved PDF for upload ${uploadId}, size: ${buffer.length} bytes`);
+    console.log(`[Blob Storage] Retrieved PDF for key ${storageKey}, size: ${buffer.length} bytes`);
 
     return buffer;
   } catch (error) {
@@ -76,14 +76,14 @@ export async function getPdfFromBlob(uploadId: string): Promise<Buffer> {
 
 /**
  * Delete a PDF file from temporary storage
- * @param uploadId - The upload ID
+ * @param storageKey - The documentId or uploadId used when storing the blob
  */
-export async function deleteBlobFile(uploadId: string): Promise<void> {
+export async function deleteBlobFile(storageKey: string): Promise<void> {
   try {
-    const key = `${BLOB_PREFIX}${uploadId}`;
+    const key = `${BLOB_PREFIX}${storageKey}`;
     await redis.del(key);
 
-    console.log(`[Blob Storage] Deleted PDF for upload ${uploadId}`);
+    console.log(`[Blob Storage] Deleted PDF for key ${storageKey}`);
   } catch (error) {
     console.error("[Blob Storage] Error deleting PDF:", error);
     // Don't throw - cleanup failure shouldn't break the flow

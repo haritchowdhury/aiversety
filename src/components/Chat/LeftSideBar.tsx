@@ -1,5 +1,6 @@
 import QuizForm from "@/components/Quiz/QuizForm";
 import CommunityQuizForm from "@/components/Quiz/CommunityQuizForm";
+import ClassroomDocuments from "@/components/Chat/ClassroomDocuments";
 import { CardHeader, CardTitle } from "@/components/ui/card";
 import { MessageSquare, Edit3, Check, X, FileText } from "lucide-react";
 import { Game, Upload } from "@prisma/client";
@@ -7,11 +8,13 @@ import { useToast } from "@/hooks/use-toast";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import type { UploadDocumentSummary } from "@/lib/document-utils";
 type Props = {
   namespace: string;
   isPersonal: boolean;
   upload?: Upload;
   games?: Game[];
+  initialDocuments?: UploadDocumentSummary[];
   currentUserId?: string;
   topicsPollingEnabled?: boolean;
   topicsPollingKey?: number;
@@ -22,6 +25,7 @@ function LeftSideBar({
   isPersonal,
   upload,
   games,
+  initialDocuments,
   currentUserId,
   topicsPollingEnabled,
   topicsPollingKey,
@@ -144,6 +148,14 @@ function LeftSideBar({
             </div>
           )}
         </div>
+      )}
+      {/* Classroom Documents Section */}
+      {namespace && namespace !== "undefined" && (
+        <ClassroomDocuments
+          uploadId={namespace}
+          classroomName={uploadName || upload?.name}
+          initialDocuments={initialDocuments}
+        />
       )}
       <CardHeader className="px-4 py-3 border-b border-gray-200 min-h-fit">
         <CardTitle className="text-lg font-medium text-gray-800 flex items-center gap-2">

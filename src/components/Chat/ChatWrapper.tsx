@@ -17,6 +17,7 @@ import {
 } from "@/hooks/useUploadStatus";
 import { Upload, Game } from "@prisma/client";
 import { Loader2, AlertCircle, CheckCircle2 } from "lucide-react";
+import type { UploadDocumentSummary } from "@/lib/document-utils";
 
 interface ChatWrapperProps {
   uploadId: string;
@@ -27,6 +28,7 @@ interface ChatWrapperProps {
   publisher: string;
   games: Game[];
   upload: Upload;
+  initialDocuments?: UploadDocumentSummary[];
 }
 
 export default function ChatWrapper({
@@ -38,6 +40,7 @@ export default function ChatWrapper({
   publisher,
   games,
   upload,
+  initialDocuments,
 }: ChatWrapperProps) {
   const { data: status, loading, error } = useUploadStatus(uploadId);
 
@@ -126,6 +129,7 @@ export default function ChatWrapper({
         publisher={publisher}
         games={games}
         upload={upload}
+        initialDocuments={initialDocuments}
       />
     );
   }
@@ -140,6 +144,7 @@ export default function ChatWrapper({
       publisher={publisher}
       games={games}
       upload={upload}
+      initialDocuments={initialDocuments}
     />
   );
 }

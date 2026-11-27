@@ -1,6 +1,12 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  serverExternalPackages: ["pdfkit", "pdfjs-dist", "dejavu-fonts-ttf"],
+  outputFileTracingIncludes: {
+    "/api/uploads/[id]/documents/[docId]/download": [
+      "./node_modules/dejavu-fonts-ttf/ttf/DejaVuSans*.ttf",
+    ],
+  },
   eslint: {
     // Warning: This allows production builds to successfully complete even if
     // your project has ESLint errors.

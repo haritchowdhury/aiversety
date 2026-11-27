@@ -12,6 +12,16 @@ import {
   saveMessage,
   Message,
 } from "@/lib/redisChat";
+import type { ReferenceChunk, RetrievedChunk } from "@/types/chat";
+
+export const MAX_RETRIEVED_CHUNKS = 20;
+
+export type QueryUpstashAndLLMResult = {
+  id: string;
+  response: { content: string };
+  citedSources: string[];
+  references: ReferenceChunk[];
+};
 
 interface Metadata {
   content: string;
@@ -132,7 +142,7 @@ export const queryUpstashAndLLM = async (
   isPersonal: boolean,
   uploaderId: string,
   sessionId?: string
-) => {
+): Promise<QueryUpstashAndLLMResult> => {
   // Retrieve chat history for conversational memory
   const chatHistoryKey = sessionId || namespace; // Use sessionId if provided, otherwise namespace
   const chatHistory = await getChatHistory(chatHistoryKey, 10); // Get last 10 messages
@@ -144,7 +154,7 @@ export const queryUpstashAndLLM = async (
   });
   const embeddingsArrays = await embedder.embedDocuments([question]);
   const effectiveNameSPace = isPersonal ? userId : uploaderId;
-  const queryResponse: any[] = await index.query(
+  const queryResponse = await index.query(
     {
       topK: 100,
       vector: embeddingsArrays[0],
@@ -153,64 +163,85 @@ export const queryUpstashAndLLM = async (
     },
     { namespace: effectiveNameSPace }
   );
-  let retrivedData: string = "";
-  let sources: string[] = [];
-  //console.log("index query", queryResponse);
-  if (queryResponse.length >= 1) {
-    const contextPromises = queryResponse.map(async (result) => {
-      // If block result?.metadata.namespace = namespace
-      if (result?.metadata?.namespace === namespace) {
-        try {
-          const context = result?.metadata?.content;
-          retrivedData += `<Source> ${result?.metadata?.source} </Source>`;
-          retrivedData += context;
-          if (!sources.includes(result?.metadata?.source)) {
-            sources.push(result?.metadata?.source);
-          }
-        } catch (err) {
-          console.error(`There was an error: ${err}`);
-          return Promise.resolve();
-        }
-      }
-    });
 
-    await Promise.all(contextPromises);
-  }
+  // Filter to matching namespace and non-empty string content, sort by score descending, cap to MAX_RETRIEVED_CHUNKS
+  const filteredResults = (Array.isArray(queryResponse) ? queryResponse : [])
+    .filter(
+      (result) =>
+        result?.metadata?.namespace === namespace &&
+        typeof result?.metadata?.content === "string" &&
+        result.metadata.content.trim().length > 0
+    )
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+    .slice(0, MAX_RETRIEVED_CHUNKS);
 
-  // Pass chat history and sources to qaChain for conversational context and citation tracking
-  const result: any = await qaChain(
+  const retrievedChunks: RetrievedChunk[] = filteredResults.map(
+    (result, idx) => {
+      const metadata = result.metadata as Record<string, unknown>;
+      return {
+        chunkId: `CHUNK_${idx + 1}`,
+        vectorId:
+          typeof result.id === "string"
+            ? result.id
+            : String(result.id ?? idx + 1),
+        source: String(
+          metadata.source || metadata.fileName || `Chunk ${idx + 1}`
+        ),
+        fileName:
+          typeof metadata.fileName === "string"
+            ? metadata.fileName
+            : undefined,
+        pageNumber:
+          typeof metadata.pageNumber === "number"
+            ? metadata.pageNumber
+            : undefined,
+        score: typeof result.score === "number" ? result.score : undefined,
+        content: String(metadata.content),
+      };
+    }
+  );
+
+  // Pass retrieved chunks and chat history to qaChain for conversational context, citations, and highlights
+  const { response, citedSources, references } = await qaChain(
     `You are a helpful AI assistant specializing in providing precise answers to user's questions.
     Provide concise, technical answers. Never recommend illegal activities.`,
     question,
-    retrivedData,
-    chatHistory, // Include conversation history
-    sources // Include sources for citation tracking
+    retrievedChunks,
+    chatHistory
   );
 
-  // Extract response and cited sources from qaChain result
-  const response = result.response || result;
-  const citedSources = result.citedSources;
+  const userMessageId = uuid();
+  const assistantMessageId = uuid();
+  const answerContent = response.content;
 
   // Save user message and assistant response to chat history
   const userMessage: Message = {
+    id: userMessageId,
     role: "user",
     content: question,
     sources: [],
   };
 
   const assistantMessage: Message = {
+    id: assistantMessageId,
     role: "assistant",
-    content: response.content || response.text || String(response),
-    sources: citedSources, // Use only cited sources
+    content: answerContent,
+    sources: citedSources,
+    references,
   };
 
   await saveMessage(chatHistoryKey, userMessage);
   await saveMessage(chatHistoryKey, assistantMessage);
 
-  console.log("retereived data", retrivedData);
-  console.log("output", response);
+  console.log("retrieved chunks count", retrievedChunks.length);
   console.log("cited sources", citedSources);
-  return [response, citedSources]; // Return only cited sources
+
+  return {
+    id: assistantMessageId,
+    response,
+    citedSources,
+    references,
+  };
 };
 
 export const queryUpstash = async (

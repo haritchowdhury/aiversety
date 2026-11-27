@@ -1,9 +1,18 @@
 import axios from "axios";
 import * as cheerio from "cheerio";
+import TurndownService from "turndown";
+import { gfm } from "turndown-plugin-gfm";
+import { sanitizeHref } from "@/lib/document-utils";
 
 const JINA_READER_BASE = "https://r.jina.ai/";
 const JINA_TIMEOUT_MS = 120_000;
 const DIRECT_TIMEOUT_MS = 30_000;
+
+export interface ScrapedWebpageResult {
+  title?: string;
+  markdown: string;
+  plainText: string;
+}
 
 function formatAxiosFetchError(url: string, error: unknown): Error {
   if (axios.isAxiosError(error)) {
@@ -35,7 +44,67 @@ function formatAxiosFetchError(url: string, error: unknown): Error {
   );
 }
 
-async function scrapeViaJina(url: string): Promise<string> {
+function resolveAbsoluteUrl(href: string, baseUrl: string): string | null {
+  try {
+    const resolved = new URL(href, baseUrl).toString();
+    return sanitizeHref(resolved);
+  } catch {
+    return null;
+  }
+}
+
+function createTurndownService(): TurndownService {
+  const turndown = new TurndownService({
+    headingStyle: "atx",
+    hr: "---",
+    bulletListMarker: "-",
+    codeBlockStyle: "fenced",
+    emDelimiter: "*",
+    strongDelimiter: "**",
+    linkStyle: "inlined",
+  });
+
+  turndown.use(gfm);
+
+  // Drop empty/non-semantic images while preserving meaningful alt text
+  turndown.addRule("cleanImages", {
+    filter: "img",
+    replacement: (_content, node) => {
+      const alt = (node as HTMLElement).getAttribute?.("alt")?.trim() || "";
+      return alt ? `[Image: ${alt}]` : "";
+    },
+  });
+
+  // Ensure links always preserve href cleanly even when nested elements exist
+  turndown.addRule("cleanLinks", {
+    filter: (node) =>
+      node.nodeName === "A" && Boolean((node as HTMLElement).getAttribute?.("href")),
+    replacement: (content, node) => {
+      const href = (node as HTMLElement).getAttribute?.("href")?.trim();
+      const safeHref = sanitizeHref(href);
+      const cleanLabel = content.replace(/\s+/g, " ").trim();
+      if (!safeHref) return cleanLabel;
+      if (!cleanLabel) return `[${safeHref}](${safeHref})`;
+      return `[${cleanLabel}](${safeHref})`;
+    },
+  });
+
+  return turndown;
+}
+
+function markdownToPlainText(markdown: string): string {
+  return markdown
+    .replace(/```[\s\S]*?```/g, (block) =>
+      block.replace(/^```[^\n]*\n?/, "").replace(/\n?```$/, "")
+    )
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1 ($2)")
+    .replace(/^[#>*\-\s]+/gm, "")
+    .replace(/[*_`~]/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+async function scrapeViaJina(url: string): Promise<ScrapedWebpageResult> {
   const apiKey = process.env.JINA_AI?.trim();
   if (!apiKey) {
     throw new Error("JINA_AI is not configured");
@@ -64,7 +133,7 @@ async function scrapeViaJina(url: string): Promise<string> {
   const body = response.data as {
     code?: number;
     message?: string;
-    data?: { content?: string };
+    data?: { title?: string; content?: string };
   };
 
   if (body?.code !== undefined && body.code !== 200) {
@@ -78,10 +147,17 @@ async function scrapeViaJina(url: string): Promise<string> {
     throw new Error("Jina Reader returned empty content");
   }
 
-  return content;
+  const title = body?.data?.title?.replace(/\s+/g, " ").trim() || undefined;
+  const markdown = content.replace(/\n{3,}/g, "\n\n").trim();
+
+  return {
+    title,
+    markdown,
+    plainText: markdown,
+  };
 }
 
-async function scrapeViaDirect(url: string): Promise<string> {
+async function scrapeViaDirect(url: string): Promise<ScrapedWebpageResult> {
   const { data } = await axios.get(url, {
     headers: {
       "User-Agent":
@@ -100,84 +176,89 @@ async function scrapeViaDirect(url: string): Promise<string> {
 
   const $ = cheerio.load(data);
 
-  $("script, style").remove();
-  $("br").replaceWith("\n");
+  const pageTitle =
+    $('meta[property="og:title"]').attr("content")?.trim() ||
+    $("title").first().text().trim() ||
+    $("h1").first().text().trim() ||
+    undefined;
 
-  let textContent = "";
-  const seenText = new Set<string>();
+  // Strip non-content boilerplate elements
+  $(
+    "script, style, noscript, iframe, svg, template, form, button, input, select, textarea"
+  ).remove();
 
-  $("body")
-    .children()
-    .each((_, elem) => {
-      const $elem = $(elem);
+  // Resolve all relative anchor URLs against the scraped page URL
+  $("a[href]").each((_, elem) => {
+    const $a = $(elem);
+    const rawHref = $a.attr("href");
+    if (!rawHref) return;
+    const resolved = resolveAbsoluteUrl(rawHref, url);
+    if (resolved) {
+      $a.attr("href", resolved);
+    } else {
+      $a.removeAttr("href");
+    }
+  });
 
-      if ("tagName" in elem && elem.tagName) {
-        const processElement = ($el: cheerio.Cheerio<any>) => {
-          const ownText = $el
-            .contents()
-            .filter((_, node) => node.type === "text")
-            .text()
-            .trim();
+  // Prefer semantic main/article container when substantial; fall back to body
+  const primaryContainer = $("article, main, [role='main']").first();
+  const usePrimary =
+    primaryContainer.length > 0 && primaryContainer.text().trim().length >= 200;
+  const rootHtml = usePrimary ? primaryContainer.html() : $("body").html();
 
-          if (ownText && !seenText.has(ownText)) {
-            seenText.add(ownText);
-            textContent += ownText + "\n";
+  const turndown = createTurndownService();
+  let markdown = rootHtml ? turndown.turndown(rootHtml) : "";
+  markdown = markdown.replace(/\n{3,}/g, "\n\n").trim();
 
-            const firstChild = $el.get(0);
-            if (firstChild && "tagName" in firstChild && firstChild.tagName) {
-              if (
-                ["p", "h1", "h2", "h3", "h4", "h5", "h6"].includes(
-                  firstChild.tagName.toLowerCase()
-                )
-              ) {
-                textContent += "\n";
-              }
-            }
-          }
-
-          $el.children().each((_, child) => {
-            processElement($(child));
-          });
-        };
-
-        processElement($elem);
-      }
-    });
-
-  textContent = textContent.replace(/\n{3,}/g, "\n\n").trim();
-
-  if (!textContent) {
+  if (!markdown) {
     throw new Error(`No extractable text found at "${url}"`);
   }
 
-  return textContent;
+  return {
+    title: pageTitle?.replace(/\s+/g, " ").trim() || undefined,
+    markdown,
+    plainText: markdownToPlainText(markdown) || markdown,
+  };
 }
 
-export async function scrapeWebpage(url: string): Promise<string> {
+/**
+ * Scrape a webpage into formatted Markdown (with hyperlinks & structure) plus plain text.
+ */
+export async function scrapeWebpageRich(
+  url: string
+): Promise<ScrapedWebpageResult> {
   const jinaKey = process.env.JINA_AI?.trim();
 
   if (jinaKey) {
     try {
-      const content = await scrapeViaJina(url);
+      const result = await scrapeViaJina(url);
       console.log(
-        `[scrapeWebpage] Fetched via Jina Reader (${content.length} chars)`
+        `[scrapeWebpageRich] Fetched via Jina Reader (${result.markdown.length} chars)`
       );
-      return content;
+      return result;
     } catch (error) {
       console.warn(
-        "[scrapeWebpage] Jina Reader failed, falling back to direct fetch:",
+        "[scrapeWebpageRich] Jina Reader failed, falling back to direct fetch:",
         error instanceof Error ? error.message : error
       );
     }
   }
 
   try {
-    const content = await scrapeViaDirect(url);
+    const result = await scrapeViaDirect(url);
     console.log(
-      `[scrapeWebpage] Fetched via direct scrape (${content.length} chars)`
+      `[scrapeWebpageRich] Fetched via direct scrape (${result.markdown.length} chars)`
     );
-    return content;
+    return result;
   } catch (error) {
     throw formatAxiosFetchError(url, error);
   }
+}
+
+/**
+ * Legacy helper returning the scraped text string directly.
+ */
+export async function scrapeWebpage(url: string): Promise<string> {
+  const result = await scrapeWebpageRich(url);
+  return result.markdown;
 }

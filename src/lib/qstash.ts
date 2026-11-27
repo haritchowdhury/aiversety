@@ -18,6 +18,7 @@ export const qstashClient = new Client({
 export interface PdfUploadJobPayload {
   type: "pdf";
   uploadId: string;
+  documentId?: string;
   userId: string;
   fileName: string;
 }
@@ -28,6 +29,7 @@ export interface PdfUploadJobPayload {
 export interface UrlScraperJobPayload {
   type: "url";
   uploadId: string;
+  documentId?: string;
   userId: string;
   url: string;
 }

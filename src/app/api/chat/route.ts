@@ -211,7 +211,12 @@ export async function POST(request: NextRequest) {
     } */
 
     // Query the vector store and LLM (chat history is now handled internally)
-    const response = await queryUpstashAndLLM(
+    const {
+      id,
+      response: result,
+      citedSources,
+      references,
+    } = await queryUpstashAndLLM(
       index,
       effectiveNamespace,
       user_prompt,
@@ -221,11 +226,11 @@ export async function POST(request: NextRequest) {
       effectiveSessionId // Pass sessionId for conversational memory
     );
 
-    console.log("LLM Result", response);
-
-    // Extract response content and sources
-    const result = response[0]; // LLM's answer
-    let sources = response[1] || []; // Source data
+    console.log("LLM Result", {
+      id,
+      citedSources,
+      referencesCount: references?.length ?? 0,
+    });
 
     // Format response content
     let responseContent = "";
@@ -237,10 +242,9 @@ export async function POST(request: NextRequest) {
       responseContent = "Unable to process response from AI model.";
     }
 
-    // Ensure sources is an array
-    if (!sources || !Array.isArray(sources) || !sources.length) {
-      sources = [];
-    }
+    // Ensure sources and references are arrays
+    const sources = Array.isArray(citedSources) ? citedSources : [];
+    const safeReferences = Array.isArray(references) ? references : [];
 
     // Note: Chat history is now saved automatically in queryUpstashAndLLM
 
@@ -250,7 +254,12 @@ export async function POST(request: NextRequest) {
     });
     // Return formatted response
     return NextResponse.json(
-      { content: responseContent, sources: sources },
+      {
+        id,
+        content: responseContent,
+        sources,
+        references: safeReferences,
+      },
       { status: 200 }
     );
   } catch (error) {

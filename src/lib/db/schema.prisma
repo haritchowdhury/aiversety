@@ -97,6 +97,11 @@ enum ProcessingStatus {
   FAILED
 }
 
+enum DocumentSourceType {
+  PDF
+  URL
+}
+
 model Game {
   id          String     @id @default(cuid())
   userId      String
@@ -150,6 +155,7 @@ model Upload {
   userId            String
   games             Game[]
   CommunityQuizes   Communityquiz[]
+  documents         UploadDocument[]
   uploadCount       Int?
   options           Json?
   timeStarted       DateTime
@@ -175,6 +181,27 @@ model Upload {
   @@index([private, isDeleted, timeStarted])          
   @@index([id, userId, isDeleted])                   
   @@index([id, private]) 
+}
+
+model UploadDocument {
+  id               String             @id @default(cuid())
+  uploadId         String
+  name             String
+  sourceType       DocumentSourceType
+  sourceUrl        String?
+  content          String             @db.Text
+  contentFormat    String             @default("markdown")
+  pageCount        Int?
+  charCount        Int?
+  processingStatus ProcessingStatus   @default(PENDING)
+  errorMessage     String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  upload           Upload             @relation(fields: [uploadId], references: [id], onDelete: Cascade)
+
+  @@index([uploadId, createdAt])
+  @@index([uploadId, processingStatus])
 }
 
 model Communityquiz {

@@ -5,26 +5,13 @@ export const maxDuration = 60;
 // api/scraper/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { z, ZodError } from "zod";
-import { scrapeWebpage } from "@/lib/cheerio";
-import { updateUpstashWithUrl } from "@/lib/upstash";
-import { Index } from "@upstash/vector";
 import db from "@/lib/db/db";
 import { v4 as uuid } from "uuid";
 import { auth } from "@/lib/auth";
 import { uploadValidator } from "@/lib/validation/upload-validation";
 import { publishUrlScraperJob } from "@/lib/qstash";
-import { ProcessingStatus } from "@prisma/client";
-
-// Function to chunk text into segments of specified length
-function chunkText(text, chunkSize = 2000) {
-  const chunks = [];
-
-  for (let i = 0; i < text.length; i += chunkSize) {
-    chunks.push(text.slice(i, i + chunkSize));
-  }
-
-  return chunks;
-}
+import { DocumentSourceType, ProcessingStatus } from "@prisma/client";
+import { deriveUrlDocumentName } from "@/lib/document-utils";
 
 const urlSchema = z.object({
   url: z.string().url(),
@@ -34,31 +21,15 @@ const urlSchema = z.object({
   description: z.string().optional(),
 });
 
-type Schema = z.infer<typeof urlSchema>;
-
-function filterStringsOnly(topics: any) {
-  return topics.filter((item: any) => typeof item === "string");
-}
-
-const index = new Index({
-  url: process.env.UPSTASH_VECTOR_REST_URL,
-  token: process.env.UPSTASH_VECTOR_REST_TOKEN,
-});
-
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
-  return Promise.race([
-    promise,
-    new Promise<T>((_, reject) =>
-      setTimeout(() => reject(new Error("TIMEOUT")), timeoutMs)
-    ),
-  ]);
-}
-
 export async function POST(request: NextRequest) {
   const body = await request.json();
   const session = await auth();
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   const userId = String(session.user.id);
-  let uploadId: string;
+  let uploadId: string | undefined;
+  let documentId: string | undefined;
   let isNewUpload = false;
 
   try {
@@ -83,39 +54,60 @@ export async function POST(request: NextRequest) {
     }
 
     uploadId = namespace;
+    const initialDocName = deriveUrlDocumentName(url);
 
-    // Create or update Upload record
-    if (namespace === "undefined") {
-      // Create new upload
-      const Upload = await db.upload.create({
+    // Create new classroom or verify ownership of existing classroom
+    if (!namespace || namespace === "undefined") {
+      const createdUpload = await db.upload.create({
         data: {
           id: uuid(),
           timeStarted: new Date(),
-          name: name || url,
+          name: name?.trim() || initialDocName,
           description: description || "",
           userId: userId,
-          private: sharable === "false" ? true : false,
+          private: sharable === "false",
           isDeleted: false,
           processingStatus: ProcessingStatus.PENDING,
         },
       });
 
-      uploadId = Upload.id;
+      uploadId = createdUpload.id;
       namespace = uploadId;
       isNewUpload = true;
     } else {
-      // Adding to existing upload - set status to PENDING so frontend can poll for completion
       uploadId = namespace;
-      await db.upload.update({
+      const existingUpload = await db.upload.findUnique({
         where: { id: uploadId },
-        data: { processingStatus: ProcessingStatus.PENDING },
+        select: { id: true, userId: true, isDeleted: true },
       });
+
+      if (!existingUpload || existingUpload.isDeleted) {
+        return NextResponse.json({ error: "Upload not found" }, { status: 404 });
+      }
+      if (existingUpload.userId !== userId) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
     }
+
+    // Create per-document record (worker will update name with page title if available)
+    const createdDocument = await db.uploadDocument.create({
+      data: {
+        uploadId,
+        name: initialDocName,
+        sourceType: DocumentSourceType.URL,
+        sourceUrl: url,
+        content: "",
+        contentFormat: "markdown",
+        processingStatus: ProcessingStatus.PENDING,
+      },
+    });
+    documentId = createdDocument.id;
 
     // Publish background job to QStash
     await publishUrlScraperJob({
       type: "url",
       uploadId,
+      documentId,
       userId,
       url,
     });
@@ -123,25 +115,31 @@ export async function POST(request: NextRequest) {
     // Increment request count
     await uploadValidator.incrementRequestCount(userId);
 
-    // Return 202 Accepted with uploadId
+    // Return 202 Accepted with uploadId & documentId
     return NextResponse.json(
       {
         uploadId,
+        documentId,
         status: "processing",
         message: "URL scraping started. Processing in background.",
       },
       { status: 202 }
     );
-
   } catch (error) {
     console.error("Scraper error:", error);
 
-    // Clean up on error - only delete if we created a new upload
+    // Clean up on error
     if (uploadId && isNewUpload) {
       try {
         await db.upload.delete({ where: { id: uploadId } });
       } catch (deleteErr) {
         console.error("Failed to clean up failed upload:", deleteErr);
+      }
+    } else if (documentId) {
+      try {
+        await db.uploadDocument.delete({ where: { id: documentId } });
+      } catch (deleteErr) {
+        console.error("Failed to clean up failed document:", deleteErr);
       }
     }
 

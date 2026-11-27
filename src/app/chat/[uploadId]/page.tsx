@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import db from "@/lib/db/db";
 import { Upload, Game } from "@prisma/client";
+import type { UploadDocumentSummary } from "@/lib/document-utils";
 
 type Params = Promise<{ uploadId: any }>;
 
@@ -23,6 +24,7 @@ const ChatPage = async ({ params }: { params: Params }) => {
   let personal = true;
   let publisher: string;
   let lastUpload: Upload;
+  let initialDocuments: UploadDocumentSummary[] = [];
 
   if (uploadId !== "undefined") {
     lastUpload = await db.upload.findFirst({
@@ -46,6 +48,28 @@ const ChatPage = async ({ params }: { params: Params }) => {
     if (lastUpload.userId !== id) {
       personal = false;
     }
+
+    const docs = await db.uploadDocument.findMany({
+      where: { uploadId },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        uploadId: true,
+        name: true,
+        sourceType: true,
+        sourceUrl: true,
+        pageCount: true,
+        charCount: true,
+        processingStatus: true,
+        errorMessage: true,
+        createdAt: true,
+      },
+    });
+
+    initialDocuments = docs.map((doc) => ({
+      ...doc,
+      createdAt: doc.createdAt.toISOString(),
+    }));
   }
 
   const Games: Game[] = await db.game.findMany({
@@ -65,6 +89,7 @@ const ChatPage = async ({ params }: { params: Params }) => {
           publisher={publisher}
           games={Games}
           upload={lastUpload}
+          initialDocuments={initialDocuments}
         />
       </main>
     </>
