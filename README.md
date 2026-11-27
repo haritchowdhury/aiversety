@@ -58,6 +58,7 @@ UPSTASH_VECTOR_REST_TOKEN=""
 GROQ_API_KEY=""
 TOGETHER_AI_KEY=""
 HUGGINGFACEHUB_API_KEY=""
+JINA_AI=""
 4. Run the following commands
 i. yarn - to install dependencies
 ii. db:migrate - to migrate the database
@@ -96,6 +97,8 @@ iii. yarn dev - to run in localhost
     Create a Hugging Face Account: If you don't already have one, visit the Hugging Face website and sign up for an account. Log In: Once you have an account, log in to Hugging Face.
     Navigate to Your Profile Settings: Click on your profile icon in the upper right corner and select "Settings". Go to Access Tokens: In your settings, find the "Access Tokens" section. Generate a New API Token: Click on the "New Token" or similar button to generate a new API token.
     Allow read and write access to repositories and inference.
+12. JINA_AI
+    Optional but recommended for URL uploads: get a free API key from https://jina.ai/reader. When set, scraping uses Jina Reader instead of direct fetches (avoids rate limits from sites like Wikipedia).
 ```
 
 ---

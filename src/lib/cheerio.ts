@@ -1,108 +1,183 @@
 import axios from "axios";
 import * as cheerio from "cheerio";
 
-export async function scrapeWebpage(url: string): Promise<string> {
-  try {
-    //console.log("Fetching URL:", url);
-    const { data } = await axios.get(url, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.5',
-        'Accept-Encoding': 'gzip, deflate, br',
-        'DNT': '1',
-        'Connection': 'keep-alive',
-        'Upgrade-Insecure-Requests': '1',
-      },
-      timeout: 30000, // 30 second timeout
-      maxRedirects: 5, // Follow up to 5 redirects
-    });
-    //console.log("Fetched data successfully");
+const JINA_READER_BASE = "https://r.jina.ai/";
+const JINA_TIMEOUT_MS = 120_000;
+const DIRECT_TIMEOUT_MS = 30_000;
 
-    const $ = cheerio.load(data);
-    //console.log("Loaded HTML into Cheerio");
+function formatAxiosFetchError(url: string, error: unknown): Error {
+  if (axios.isAxiosError(error)) {
+    if (error.response?.status === 403) {
+      return new Error(
+        `Access denied (403): The website "${url}" is blocking automated access. Try a different URL or check if the site allows scraping.`
+      );
+    }
+    if (error.response?.status === 404) {
+      return new Error(`Page not found (404): The URL "${url}" does not exist.`);
+    }
+    if (error.response?.status) {
+      return new Error(
+        `Failed to fetch URL (${error.response.status}): ${error.message}`
+      );
+    }
+    if (error.code === "ENOTFOUND") {
+      return new Error(`Invalid URL or DNS error: Cannot reach "${url}"`);
+    }
+    if (error.code === "ETIMEDOUT") {
+      return new Error(
+        `Timeout: The website "${url}" took too long to respond.`
+      );
+    }
+  }
 
-    // Remove script and style elements
-    $("script, style").remove();
-    //console.log("Removed script and style elements");
+  return new Error(
+    `Failed to scrape webpage: ${error instanceof Error ? error.message : "Unknown error"}`
+  );
+}
 
-    // Replace <br> tags with newline characters
-    $("br").replaceWith("\n");
-    //console.log("Replaced <br> tags with newlines");
+async function scrapeViaJina(url: string): Promise<string> {
+  const apiKey = process.env.JINA_AI?.trim();
+  if (!apiKey) {
+    throw new Error("JINA_AI is not configured");
+  }
 
-    let textContent = "";
-    const seenText = new Set<string>();
+  const response = await axios.get(`${JINA_READER_BASE}${url}`, {
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      Accept: "application/json",
+    },
+    timeout: JINA_TIMEOUT_MS,
+    maxRedirects: 5,
+    validateStatus: () => true,
+  });
 
-    // Process elements in the body sequentially
-    $("body")
-      .children()
-      .each((_, elem) => {
-        const $elem = $(elem);
+  if (response.status !== 200) {
+    throw new Error(
+      `Jina Reader failed (${response.status}): ${
+        typeof response.data === "string"
+          ? response.data.slice(0, 200)
+          : JSON.stringify(response.data).slice(0, 200)
+      }`
+    );
+  }
 
-        // Ensure the element has a tagName before proceeding
-        if ("tagName" in elem && elem.tagName) {
-          // Recursively process this element and its children
-          const processElement = ($el: cheerio.Cheerio<any>) => {
-            // Get direct text content of this element (excluding children)
-            const ownText = $el
-              .contents()
-              .filter((_, node) => node.type === "text")
-              .text()
-              .trim();
+  const body = response.data as {
+    code?: number;
+    message?: string;
+    data?: { content?: string };
+  };
 
-            if (ownText && !seenText.has(ownText)) {
-              seenText.add(ownText);
-              textContent += ownText + "\n";
+  if (body?.code !== undefined && body.code !== 200) {
+    throw new Error(
+      `Jina Reader failed (${body.code}): ${body.message ?? "Unknown error"}`
+    );
+  }
 
-              // Add extra newline after paragraphs and headings
-              const firstChild = $el.get(0);
-              if (firstChild && "tagName" in firstChild && firstChild.tagName) {
-                if (
-                  ["p", "h1", "h2", "h3", "h4", "h5", "h6"].includes(
-                    firstChild.tagName.toLowerCase()
-                  )
-                ) {
-                  textContent += "\n";
-                }
+  const content = body?.data?.content?.trim();
+  if (!content) {
+    throw new Error("Jina Reader returned empty content");
+  }
+
+  return content;
+}
+
+async function scrapeViaDirect(url: string): Promise<string> {
+  const { data } = await axios.get(url, {
+    headers: {
+      "User-Agent":
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+      Accept:
+        "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
+      "Accept-Language": "en-US,en;q=0.5",
+      "Accept-Encoding": "gzip, deflate, br",
+      DNT: "1",
+      Connection: "keep-alive",
+      "Upgrade-Insecure-Requests": "1",
+    },
+    timeout: DIRECT_TIMEOUT_MS,
+    maxRedirects: 5,
+  });
+
+  const $ = cheerio.load(data);
+
+  $("script, style").remove();
+  $("br").replaceWith("\n");
+
+  let textContent = "";
+  const seenText = new Set<string>();
+
+  $("body")
+    .children()
+    .each((_, elem) => {
+      const $elem = $(elem);
+
+      if ("tagName" in elem && elem.tagName) {
+        const processElement = ($el: cheerio.Cheerio<any>) => {
+          const ownText = $el
+            .contents()
+            .filter((_, node) => node.type === "text")
+            .text()
+            .trim();
+
+          if (ownText && !seenText.has(ownText)) {
+            seenText.add(ownText);
+            textContent += ownText + "\n";
+
+            const firstChild = $el.get(0);
+            if (firstChild && "tagName" in firstChild && firstChild.tagName) {
+              if (
+                ["p", "h1", "h2", "h3", "h4", "h5", "h6"].includes(
+                  firstChild.tagName.toLowerCase()
+                )
+              ) {
+                textContent += "\n";
               }
             }
+          }
 
-            // Process child elements
-            $el.children().each((_, child) => {
-              processElement($(child));
-            });
-          };
+          $el.children().each((_, child) => {
+            processElement($(child));
+          });
+        };
 
-          processElement($elem);
-        }
-      });
-    //console.log("Extracted unique text content");
-
-    // Clean up multiple newlines and trim
-    textContent = textContent
-      .replace(/\n{3,}/g, "\n\n") // Reduce triple+ newlines to double
-      .trim();
-
-    //console.log("Final text snippet:", textContent.slice(0, 100) + "...");
-    return textContent;
-  } catch (error) {
-    //console.error("Error scraping webpage:", error);
-
-    // Provide better error messages
-    if (axios.isAxiosError(error)) {
-      if (error.response?.status === 403) {
-        throw new Error(`Access denied (403): The website "${url}" is blocking automated access. Try a different URL or check if the site allows scraping.`);
-      } else if (error.response?.status === 404) {
-        throw new Error(`Page not found (404): The URL "${url}" does not exist.`);
-      } else if (error.response?.status) {
-        throw new Error(`Failed to fetch URL (${error.response.status}): ${error.message}`);
-      } else if (error.code === 'ENOTFOUND') {
-        throw new Error(`Invalid URL or DNS error: Cannot reach "${url}"`);
-      } else if (error.code === 'ETIMEDOUT') {
-        throw new Error(`Timeout: The website "${url}" took too long to respond.`);
+        processElement($elem);
       }
-    }
+    });
 
-    throw new Error(`Failed to scrape webpage: ${error instanceof Error ? error.message : 'Unknown error'}`);
+  textContent = textContent.replace(/\n{3,}/g, "\n\n").trim();
+
+  if (!textContent) {
+    throw new Error(`No extractable text found at "${url}"`);
+  }
+
+  return textContent;
+}
+
+export async function scrapeWebpage(url: string): Promise<string> {
+  const jinaKey = process.env.JINA_AI?.trim();
+
+  if (jinaKey) {
+    try {
+      const content = await scrapeViaJina(url);
+      console.log(
+        `[scrapeWebpage] Fetched via Jina Reader (${content.length} chars)`
+      );
+      return content;
+    } catch (error) {
+      console.warn(
+        "[scrapeWebpage] Jina Reader failed, falling back to direct fetch:",
+        error instanceof Error ? error.message : error
+      );
+    }
+  }
+
+  try {
+    const content = await scrapeViaDirect(url);
+    console.log(
+      `[scrapeWebpage] Fetched via direct scrape (${content.length} chars)`
+    );
+    return content;
+  } catch (error) {
+    throw formatAxiosFetchError(url, error);
   }
 }
