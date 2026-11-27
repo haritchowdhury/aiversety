@@ -106,29 +106,63 @@ export function ChatLoadingShell() {
 
 export function ProfileLoadingShell() {
   return (
-    <LoadingPage>
-      <div className="mx-auto max-w-7xl">
-        <LoadingCard className="mb-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-4">
-              <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-blue-50 text-blue-300">
-                <User className="h-8 w-8" />
+    <LoadingPage className="bg-gradient-to-b from-gray-50 to-white pt-20">
+      <div className="mx-auto max-w-6xl">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+          <aside className="space-y-6 lg:col-span-4">
+            <LoadingCard className="overflow-hidden p-0">
+              <div className="border-b border-gray-200 bg-gradient-to-br from-blue-50 to-green-50 p-5">
+                <div className="flex items-center gap-4">
+                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-white text-blue-300 ring-4 ring-white">
+                    <User className="h-7 w-7" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <Skeleton className="h-6 w-36" />
+                    <Skeleton className="mt-2 h-3 w-24" />
+                  </div>
+                </div>
               </div>
-              <div>
-                <Skeleton className="h-6 w-44" />
-                <Skeleton className="mt-2 h-3 w-28" />
+              <div className="grid grid-cols-2 gap-2.5 p-4">
+                <Skeleton className="h-14 w-full" />
+                <Skeleton className="h-14 w-full" />
+                <Skeleton className="h-14 w-full" />
+                <Skeleton className="h-14 w-full" />
               </div>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              <Skeleton className="h-14 w-20" />
-              <Skeleton className="h-14 w-20" />
-              <Skeleton className="h-14 w-20" />
-            </div>
-          </div>
-        </LoadingCard>
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <SectionSkeleton icon={BookOpen} rows={5} />
-          <SectionSkeleton icon={Boxes} rows={5} />
+            </LoadingCard>
+            <SectionSkeleton icon={Boxes} rows={4} />
+          </aside>
+
+          <section className="space-y-5 lg:col-span-8">
+            <LoadingCard>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <Skeleton className="h-6 w-48" />
+                  <Skeleton className="mt-2 h-3 w-56 max-w-full" />
+                </div>
+                <div className="flex items-center gap-2">
+                  <Skeleton className="h-9 w-36" />
+                  <Skeleton className="h-9 w-32" />
+                </div>
+              </div>
+            </LoadingCard>
+
+            {Array.from({ length: 3 }).map((_, index) => (
+              <LoadingCard key={index} className="p-5 sm:p-6">
+                <div className="mb-3 flex items-center justify-between">
+                  <Skeleton className="h-6 w-32 rounded-full" />
+                  <Skeleton className="h-8 w-16" />
+                </div>
+                <Skeleton className="h-6 w-3/4" />
+                <div className="my-4 grid grid-cols-3 gap-4 border-y border-gray-200 py-3.5">
+                  <Skeleton className="h-8 w-full" />
+                  <Skeleton className="h-8 w-full" />
+                  <Skeleton className="h-8 w-full" />
+                </div>
+                <Skeleton className="mb-4 h-4 w-5/6" />
+                <Skeleton className="h-10 w-full rounded-lg" />
+              </LoadingCard>
+            ))}
+          </section>
         </div>
       </div>
     </LoadingPage>

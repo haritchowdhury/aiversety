@@ -1,10 +1,10 @@
 "use client";
 import { useState } from "react";
-import { UserRoundPen, Check, X } from "lucide-react";
+import { Edit3, Check, X } from "lucide-react";
 import { InlineSpinner } from "@/components/loading/LoadingPrimitives";
 
 type Props = {
-  initialUsername: string;
+  initialUsername?: string | null;
   userId: string;
 };
 
@@ -13,7 +13,7 @@ const EditableUsername = ({ initialUsername, userId }: Props) => {
   const [isEditing, setIsEditing] = useState(false);
   const [tempUsername, setTempUsername] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState<string | null>(null);
 
   const handleEditClick = () => {
     setTempUsername(username);
@@ -22,7 +22,8 @@ const EditableUsername = ({ initialUsername, userId }: Props) => {
   };
 
   const handleSave = async () => {
-    if (tempUsername.trim() === "") {
+    const trimmed = tempUsername.trim();
+    if (trimmed === "") {
       setError("Username cannot be empty");
       return;
     }
@@ -37,7 +38,7 @@ const EditableUsername = ({ initialUsername, userId }: Props) => {
         },
         body: JSON.stringify({
           userId,
-          newUsername: tempUsername,
+          newUsername: trimmed,
         }),
       });
 
@@ -47,10 +48,12 @@ const EditableUsername = ({ initialUsername, userId }: Props) => {
       }
 
       // Update local state with the new username
-      setUsername(tempUsername);
+      setUsername(trimmed);
       setIsEditing(false);
     } catch (err) {
-      setError(err.message);
+      setError(
+        err instanceof Error ? err.message : "Failed to update username",
+      );
     } finally {
       setIsLoading(false);
     }
@@ -61,73 +64,86 @@ const EditableUsername = ({ initialUsername, userId }: Props) => {
     setError(null);
   };
 
-  const handleChange = (e) => {
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setTempUsername(e.target.value);
     if (error) setError(null);
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      handleSave();
+    } else if (e.key === "Escape") {
+      handleCancel();
+    }
+  };
+
   return (
-    <div className="w-full max-w-md bg-gray-200 text-gray-800 rounded-lg shadow p-3">
+    <div className="min-w-0 w-full">
       {isEditing ? (
-        <div className="space-y-3">
-          {/* Input field - full width on mobile */}
-          <div className="w-full">
+        <div className="space-y-2">
+          <div className="flex items-center gap-1.5">
             <input
               type="text"
               value={tempUsername}
               onChange={handleChange}
-              className="w-full px-3 py-2 text-black border border-gray-300 bg-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 text-sm"
+              onKeyDown={handleKeyDown}
+              className="min-w-0 flex-1 rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-900 shadow-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
               autoFocus
               disabled={isLoading}
               placeholder="Enter username"
+              aria-label="Username"
             />
-          </div>
-
-          {/* Buttons - responsive layout */}
-          <div className="flex flex-col sm:flex-row gap-2 sm:gap-3">
             <button
+              type="button"
               onClick={handleSave}
-              className={`flex-1 flex items-center justify-center gap-2 px-3 py-2 text-sm rounded-md focus:outline-none focus:ring-2 transition-colors ${
+              disabled={isLoading}
+              aria-label="Save username"
+              className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600 ${
                 isLoading
-                  ? "bg-gray-400 cursor-not-allowed"
-                  : "bg-green-500 hover:bg-green-600 text-white focus:ring-green-500"
+                  ? "cursor-not-allowed bg-gray-300 text-white"
+                  : "bg-green-600 text-white hover:bg-green-700"
               }`}
-              disabled={isLoading}
             >
-              {isLoading ? <InlineSpinner /> : <Check className="h-4 w-4" />}
-              <span className="hidden sm:inline">
-                {isLoading ? "Saving..." : "Save"}
-              </span>
+              {isLoading ? (
+                <InlineSpinner className="h-3.5 w-3.5" />
+              ) : (
+                <Check className="h-4 w-4" />
+              )}
             </button>
-
             <button
+              type="button"
               onClick={handleCancel}
-              className="flex-1 flex items-center justify-center gap-2 px-3 py-2 text-sm bg-gray-500 text-white rounded-md hover:bg-gray-600 focus:outline-none focus:ring-2 focus:ring-gray-500 transition-colors"
               disabled={isLoading}
+              aria-label="Cancel editing username"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-gray-300 bg-white text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-50"
             >
               <X className="h-4 w-4" />
-              <span className="hidden sm:inline">Cancel</span>
             </button>
           </div>
 
-          {/* Error message */}
           {error && (
-            <p className="text-red-400 text-sm bg-red-900/20 px-2 py-1 rounded border border-red-500/30">
+            <p className="rounded-md border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600">
               {error}
             </p>
           )}
         </div>
       ) : (
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-lg sm:text-xl font-medium text-gray-800 truncate flex-1 min-w-0">
-            {username}
-          </h2>
-          <button
-            onClick={handleEditClick}
-            className="flex-shrink-0 p-2 text-gray-800 rounded-full hover:bg-gray-600 hover:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors"
-            aria-label="Edit username"
+        <div className="flex items-center gap-1.5 min-w-0">
+          <h1
+            className="min-w-0 truncate text-xl font-bold text-gray-900"
+            title={username}
           >
-            <UserRoundPen className="h-5 w-5 text-blue-500" />
+            {username}
+          </h1>
+          <button
+            type="button"
+            onClick={handleEditClick}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-gray-500 transition-colors hover:bg-white hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            aria-label="Edit username"
+            title="Edit username"
+          >
+            <Edit3 className="h-3.5 w-3.5" />
           </button>
         </div>
       )}

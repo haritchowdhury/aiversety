@@ -1,16 +1,16 @@
 "use client";
 import { useEffect, useState, useMemo, useCallback } from "react";
 import { differenceInSeconds } from "date-fns";
-import { BarChart, ChevronRight, Timer } from "lucide-react";
-import { cn, formatTimeDelta } from "@/lib/utils";
 import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  BarChart,
+  CheckCircle2,
+  ChevronRight,
+  Timer,
+  Trophy,
+  XCircle,
+} from "lucide-react";
+import { cn, formatTimeDelta } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
-import MCQCounter from "@/components/Quiz/MCQCounter";
 
 interface SampleQuestion {
   id: string;
@@ -19,33 +19,33 @@ interface SampleQuestion {
   correct: number;
 }
 
-const SampleQuiz = () => {
-  const sampleQuestions: SampleQuestion[] = [
-    {
-      id: "1",
-      question: "What is the main function of photosynthesis in plants?",
-      options: [
-        "To produce oxygen for animals",
-        "To convert sunlight into chemical energy",
-        "To absorb water from soil",
-        "To release carbon dioxide",
-      ],
-      correct: 1,
-    },
-    {
-      id: "2",
-      question: "Which part of the plant cell contains chlorophyll?",
-      options: ["Nucleus", "Mitochondria", "Chloroplasts", "Cell wall"],
-      correct: 2,
-    },
-    {
-      id: "3",
-      question: "What gas do plants absorb during photosynthesis?",
-      options: ["Oxygen", "Nitrogen", "Carbon dioxide", "Hydrogen"],
-      correct: 2,
-    },
-  ];
+const SAMPLE_QUESTIONS: SampleQuestion[] = [
+  {
+    id: "1",
+    question: "What is the main function of photosynthesis in plants?",
+    options: [
+      "To produce oxygen for animals",
+      "To convert sunlight into chemical energy",
+      "To absorb water from soil",
+      "To release carbon dioxide",
+    ],
+    correct: 1,
+  },
+  {
+    id: "2",
+    question: "Which part of the plant cell contains chlorophyll?",
+    options: ["Nucleus", "Mitochondria", "Chloroplasts", "Cell wall"],
+    correct: 2,
+  },
+  {
+    id: "3",
+    question: "What gas do plants absorb during photosynthesis?",
+    options: ["Oxygen", "Nitrogen", "Carbon dioxide", "Hydrogen"],
+    correct: 2,
+  },
+];
 
+const SampleQuiz = () => {
   const [questionIndex, setQuestionIndex] = useState(0);
   const [hasEnded, setHasEnded] = useState(false);
   const [stats, setStats] = useState({
@@ -59,8 +59,8 @@ const SampleQuiz = () => {
   const [isClient, setIsClient] = useState(false);
 
   const currentQuestion = useMemo(
-    () => sampleQuestions[questionIndex],
-    [questionIndex, sampleQuestions],
+    () => SAMPLE_QUESTIONS[questionIndex],
+    [questionIndex],
   );
 
   useEffect(() => {
@@ -98,7 +98,7 @@ const SampleQuiz = () => {
     setTimeout(() => {
       setShowResult(false);
 
-      if (questionIndex >= sampleQuestions.length - 1) {
+      if (questionIndex >= SAMPLE_QUESTIONS.length - 1) {
         setHasEnded(true);
         return;
       }
@@ -106,16 +106,21 @@ const SampleQuiz = () => {
       setSelectedChoice(null);
       setQuestionIndex((prev) => prev + 1);
     }, 1500);
-  }, [
-    selectedChoice,
-    currentQuestion.correct,
-    questionIndex,
-    sampleQuestions.length,
-  ]);
+  }, [selectedChoice, currentQuestion.correct, questionIndex]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (showResult) return; // Disable keyboard input when showing result
+      if (showResult || hasEnded) return;
+
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
 
       const key = event.key;
       if (["1", "2", "3", "4"].includes(key)) {
@@ -132,49 +137,74 @@ const SampleQuiz = () => {
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [handleNext, currentQuestion.options.length, showResult]);
+  }, [handleNext, currentQuestion.options.length, showResult, hasEnded]);
+
+  const elapsed =
+    isClient && now
+      ? formatTimeDelta(differenceInSeconds(now, gameStartTime))
+      : "0s";
+
+  const progressPercent = Math.round(
+    ((questionIndex + (showResult ? 1 : 0)) / SAMPLE_QUESTIONS.length) * 100,
+  );
 
   if (hasEnded) {
+    const scorePercent = Math.round(
+      (stats.correct_answer / SAMPLE_QUESTIONS.length) * 100,
+    );
+
     return (
-      <section className="border-t border-slate-100 bg-white py-12">
-        <div className="mx-auto max-w-3xl px-4 text-center sm:px-6">
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 shadow-sm sm:p-8">
-            <h2 className="mb-3 text-2xl font-bold text-slate-950">
-              Quiz Complete!
-            </h2>
-            <div className="mt-3 inline-block rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white">
-              You completed the demo in{" "}
-              {isClient && now
-                ? formatTimeDelta(differenceInSeconds(now, gameStartTime))
-                : "0s"}
-            </div>
-            <div className="mt-5 space-y-1.5">
-              <div className="text-base">
-                <span className="font-semibold text-emerald-600">
-                  Correct: {stats.correct_answer}
-                </span>{" "}
-                |{" "}
-                <span className="font-semibold text-red-600">
-                  Wrong: {stats.wrong_answer}
-                </span>
+      <section className="border-t border-gray-200 bg-white py-14">
+        <div className="mx-auto max-w-4xl px-4 sm:px-6">
+          <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-md">
+            <div className="border-b border-gray-200 bg-gradient-to-r from-blue-50 to-green-50 px-6 py-6 text-center">
+              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl border border-green-200 bg-white text-green-600 shadow-sm">
+                <Trophy className="h-6 w-6" aria-hidden="true" />
               </div>
-              <div className="text-sm text-slate-600">
-                Score:{" "}
-                {Math.round(
-                  (stats.correct_answer / sampleQuestions.length) * 100,
+              <h2 className="text-2xl font-bold text-gray-900">
+                Quiz Complete!
+              </h2>
+              <p className="mt-1 text-sm text-gray-600">
+                Biology: Photosynthesis · Sample Classroom Quiz
+              </p>
+            </div>
+
+            <div className="p-6 text-center">
+              <div className="mx-auto grid max-w-lg grid-cols-3 gap-3">
+                <div className="rounded-lg border border-gray-200 bg-gray-50 p-3.5">
+                  <p className="text-xs font-medium text-gray-500">Accuracy</p>
+                  <p className="mt-1 text-xl font-bold text-blue-600">
+                    {scorePercent}%
+                  </p>
+                </div>
+                <div className="rounded-lg border border-gray-200 bg-gray-50 p-3.5">
+                  <p className="text-xs font-medium text-gray-500">Time</p>
+                  <p className="mt-1 text-xl font-bold text-gray-900">
+                    {elapsed}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-gray-200 bg-gray-50 p-3.5">
+                  <p className="text-xs font-medium text-gray-500">Result</p>
+                  <p className="mt-1 text-xl font-bold">
+                    <span className="text-green-600">
+                      {stats.correct_answer}
+                    </span>
+                    <span className="mx-1 text-gray-300">/</span>
+                    <span className="text-red-600">{stats.wrong_answer}</span>
+                  </p>
+                </div>
+              </div>
+
+              <Button
+                onClick={() => window.location.reload()}
+                className={cn(
+                  buttonVariants({ size: "lg" }),
+                  "mt-6 min-h-11 rounded-lg bg-blue-600 text-sm font-semibold text-white hover:bg-blue-700",
                 )}
-                %
-              </div>
+              >
+                Try Again <BarChart className="ml-2 h-4 w-4" />
+              </Button>
             </div>
-            <Button
-              onClick={() => window.location.reload()}
-              className={cn(
-                buttonVariants({ size: "lg" }),
-                "mt-5 min-h-11 rounded-xl bg-blue-600 text-sm hover:bg-blue-700",
-              )}
-            >
-              Try Again <BarChart className="w-4 h-4 ml-2" />
-            </Button>
           </div>
         </div>
       </section>
@@ -182,116 +212,169 @@ const SampleQuiz = () => {
   }
 
   return (
-    <section className="border-t border-slate-100 bg-white py-12">
-      <div className="mx-auto max-w-3xl px-4 sm:px-6">
+    <section className="border-t border-gray-200 bg-white py-14">
+      <div className="mx-auto max-w-4xl px-4 sm:px-6">
         <div className="mb-8 text-center">
-          <p className="mb-2 text-xs font-bold uppercase tracking-[0.2em] text-emerald-600">
+          <p className="mb-2 text-xs font-bold uppercase tracking-[0.2em] text-green-600">
             Interactive preview
           </p>
-          <h2 className="mb-3 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
-            See aiversety in Action
+          <h2 className="text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">
+            See Aiversety in Action
           </h2>
-          <p className="text-base text-slate-600">
-            Here&apos;s a sample quiz generated from a biology textbook chapter.
+          <p className="mt-2.5 text-sm text-gray-600 sm:text-base">
+            Try a sample quiz generated from a biology textbook chapter.
           </p>
         </div>
 
-        <div className="mx-auto w-full rounded-2xl border border-slate-200 bg-slate-50 p-4 shadow-lg shadow-slate-200/50 sm:p-6">
-          <div className="mb-5 flex flex-row justify-between gap-4">
-            <div className="flex flex-col">
-              <p className="text-sm">
-                <span className="text-slate-500">Topic</span> &nbsp;
-                <span className="rounded-lg bg-slate-800 px-2 py-1 text-xs font-medium text-white">
+        <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-md">
+          {/* Quiz Header Strip matching Chat & Classrooms */}
+          <div className="border-b border-gray-200 bg-gradient-to-r from-blue-50 to-green-50 px-5 py-4 sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs font-semibold text-gray-800 shadow-sm">
                   Biology: Photosynthesis
                 </span>
-              </p>
-              <div className="mt-2.5 flex self-start text-sm text-slate-500">
-                <Timer className="mr-1.5 h-4 w-4" />
-                {isClient && now
-                  ? formatTimeDelta(differenceInSeconds(now, gameStartTime))
-                  : "0s"}
+                <span className="inline-flex items-center gap-1.5 rounded-md bg-white/80 px-2.5 py-1 text-xs font-medium text-gray-600">
+                  <Timer className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
+                  {elapsed}
+                </span>
+              </div>
+
+              {/* Compact Score Pill */}
+              <div className="inline-flex items-center gap-3 rounded-lg border border-gray-200 bg-white px-3 py-1.5 shadow-sm">
+                <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-green-600">
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                  {stats.correct_answer}
+                </span>
+                <span className="h-4 w-px bg-gray-200" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-red-600">
+                  {stats.wrong_answer}
+                  <XCircle className="h-4 w-4" aria-hidden="true" />
+                </span>
               </div>
             </div>
-            <MCQCounter
-              correct_answers={stats.correct_answer}
-              wrong_answers={stats.wrong_answer}
+          </div>
+
+          {/* Slim Progress Bar */}
+          <div className="h-1 w-full bg-gray-100">
+            <div
+              className="h-full bg-gradient-to-r from-blue-600 to-green-500 transition-all duration-300"
+              style={{ width: `${Math.max(progressPercent, 10)}%` }}
             />
           </div>
 
-          <Card className="mb-4 w-full border-slate-200 bg-white shadow-sm">
-            <CardHeader className="flex flex-row items-center p-4">
-              <CardTitle className="mr-4 divide-y divide-slate-300 text-center text-base">
-                <div>{questionIndex + 1}</div>
-                <div className="text-xs text-slate-500">
-                  {sampleQuestions.length}
-                </div>
-              </CardTitle>
-              <CardDescription className="flex-grow text-sm font-medium leading-6 text-slate-700 sm:text-base">
+          <div className="p-5 sm:p-6">
+            {/* Question Box */}
+            <div className="mb-5 flex items-start gap-3.5 rounded-xl border border-gray-200 bg-gray-50/80 p-4 sm:p-5">
+              <div className="flex shrink-0 flex-col items-center rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-center shadow-sm">
+                <span className="text-sm font-bold leading-tight text-blue-600">
+                  {questionIndex + 1}
+                </span>
+                <span className="text-[10px] font-medium text-gray-400">
+                  of {SAMPLE_QUESTIONS.length}
+                </span>
+              </div>
+              <p className="text-sm font-semibold leading-6 text-gray-900 sm:text-base">
                 {currentQuestion?.question}
-              </CardDescription>
-            </CardHeader>
-          </Card>
+              </p>
+            </div>
 
-          <div className="flex flex-col items-center justify-center w-full">
-            {currentQuestion.options.map((option, index) => {
-              let buttonVariant: "default" | "outline" | "destructive" =
-                "outline";
-              let buttonClass = "";
+            {/* Answer Options */}
+            <div className="space-y-2.5">
+              {currentQuestion.options.map((option, index) => {
+                const isSelected = selectedChoice === index;
+                const isCorrectOption = index === currentQuestion.correct;
 
-              if (showResult) {
-                if (index === currentQuestion.correct) {
-                  buttonVariant = "default";
-                  buttonClass = "bg-green-500 hover:bg-green-600 text-white";
-                } else if (
-                  index === selectedChoice &&
-                  index !== currentQuestion.correct
-                ) {
-                  buttonVariant = "destructive";
+                let stateClasses =
+                  "border-gray-200 bg-white text-gray-800 hover:border-blue-400 hover:bg-blue-50/40";
+                let badgeClasses =
+                  "border-gray-200 bg-gray-100 text-gray-700";
+
+                if (showResult) {
+                  if (isCorrectOption) {
+                    stateClasses =
+                      "border-green-600 bg-green-600 text-white shadow-sm";
+                    badgeClasses =
+                      "border-green-500 bg-green-700 text-white";
+                  } else if (isSelected && !isCorrectOption) {
+                    stateClasses =
+                      "border-red-600 bg-red-600 text-white shadow-sm";
+                    badgeClasses = "border-red-500 bg-red-700 text-white";
+                  } else {
+                    stateClasses =
+                      "border-gray-200 bg-gray-50 text-gray-400 opacity-75";
+                  }
+                } else if (isSelected) {
+                  stateClasses =
+                    "border-blue-600 bg-blue-50 text-blue-950 ring-2 ring-blue-600/15 shadow-sm";
+                  badgeClasses = "border-blue-600 bg-blue-600 text-white";
                 }
-              } else if (selectedChoice === index) {
-                buttonVariant = "default";
-              }
 
-              return (
-                <Button
-                  key={index}
-                  variant={buttonVariant}
-                  className={cn(
-                    "mb-3 min-h-14 w-full justify-start rounded-xl px-3 py-3 text-sm transition-all duration-300",
-                    buttonClass,
-                  )}
-                  onClick={() => !showResult && setSelectedChoice(index)}
-                  disabled={showResult}
-                >
-                  <div className="flex items-center justify-start">
-                    <div className="mr-3 rounded-lg border bg-slate-800 px-2.5 py-1.5 text-xs text-white">
+                return (
+                  <button
+                    key={index}
+                    type="button"
+                    onClick={() => !showResult && setSelectedChoice(index)}
+                    disabled={showResult}
+                    className={cn(
+                      "flex min-h-14 w-full items-center gap-3.5 rounded-xl border px-3.5 py-3 text-left text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:cursor-default",
+                      stateClasses,
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border text-xs font-semibold transition-colors",
+                        badgeClasses,
+                      )}
+                    >
                       {index + 1}
-                    </div>
-                    <div className="text-start">{option}</div>
-                  </div>
-                </Button>
-              );
-            })}
+                    </span>
+                    <span className="flex-1 leading-snug">{option}</span>
+                  </button>
+                );
+              })}
+            </div>
 
-            <Button
-              variant="default"
-              className="mt-1 min-h-11 rounded-xl bg-blue-600 text-sm hover:bg-blue-700"
-              size="lg"
-              onClick={handleNext}
-              disabled={selectedChoice === null || showResult}
-            >
-              {showResult ? (
-                selectedChoice === currentQuestion.correct ? (
-                  "Correct!"
+            {/* Footer Actions + Keyboard Shortcut Hint */}
+            <div className="mt-5 flex flex-col items-center justify-between gap-3 border-t border-gray-200 pt-4 sm:flex-row">
+              <p className="hidden items-center gap-1.5 text-xs text-gray-500 sm:inline-flex">
+                Press
+                <kbd className="rounded border border-gray-300 bg-gray-100 px-1.5 py-0.5 font-mono text-[11px] text-gray-700">
+                  1–4
+                </kbd>
+                to select ·
+                <kbd className="rounded border border-gray-300 bg-gray-100 px-1.5 py-0.5 font-mono text-[11px] text-gray-700">
+                  Enter
+                </kbd>
+                to continue
+              </p>
+
+              <Button
+                variant="default"
+                className={cn(
+                  "min-h-10 w-full rounded-lg px-5 text-sm font-semibold sm:w-auto",
+                  showResult
+                    ? selectedChoice === currentQuestion.correct
+                      ? "bg-green-600 text-white hover:bg-green-600"
+                      : "bg-red-600 text-white hover:bg-red-600"
+                    : "bg-blue-600 text-white hover:bg-blue-700",
+                )}
+                onClick={handleNext}
+                disabled={selectedChoice === null || showResult}
+              >
+                {showResult ? (
+                  selectedChoice === currentQuestion.correct ? (
+                    "Correct!"
+                  ) : (
+                    "Incorrect!"
+                  )
                 ) : (
-                  "Incorrect!"
-                )
-              ) : (
-                <div className="font-semibold flex items-center">
-                  Next <ChevronRight className="w-4 h-4 ml-2" />
-                </div>
-              )}
-            </Button>
+                  <span className="flex items-center">
+                    Next <ChevronRight className="ml-1.5 h-4 w-4" />
+                  </span>
+                )}
+              </Button>
+            </div>
           </div>
         </div>
       </div>
