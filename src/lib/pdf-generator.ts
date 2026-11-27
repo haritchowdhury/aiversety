@@ -55,27 +55,76 @@ const FONT_NAMES = {
   monoBold: "DocMonoBold",
 } as const;
 
+interface LoadedFontBuffers {
+  regular: Buffer;
+  bold: Buffer;
+  italic: Buffer;
+  boldItalic: Buffer;
+  mono: Buffer;
+  monoBold: Buffer;
+}
+
+let cachedFontBuffers: LoadedFontBuffers | null | undefined = undefined;
+
 function resolveFontDir(): string | null {
   const candidates = [
-    path.join(process.cwd(), "node_modules/dejavu-fonts-ttf/ttf"),
+    path.join(process.cwd(), "node_modules", "dejavu-fonts-ttf", "ttf"),
+    path.join(
+      process.cwd(),
+      ".next",
+      "server",
+      "node_modules",
+      "dejavu-fonts-ttf",
+      "ttf"
+    ),
   ];
 
-  try {
-    const pkgPath = require.resolve("dejavu-fonts-ttf/package.json");
-    candidates.unshift(path.join(path.dirname(pkgPath), "ttf"));
-  } catch {
-    // fallback to cwd path
-  }
-
   for (const dir of candidates) {
-    if (fs.existsSync(path.join(dir, "DejaVuSans.ttf"))) {
-      return dir;
+    try {
+      if (fs.existsSync(path.join(dir, "DejaVuSans.ttf"))) {
+        return dir;
+      }
+    } catch {
+      // continue checking candidates
     }
   }
   return null;
 }
 
-function registerFonts(doc: PDFKit.PDFDocument): {
+function getFontBuffers(): LoadedFontBuffers | null {
+  if (cachedFontBuffers !== undefined) {
+    return cachedFontBuffers;
+  }
+
+  const fontDir = resolveFontDir();
+  if (!fontDir) {
+    cachedFontBuffers = null;
+    return null;
+  }
+
+  try {
+    cachedFontBuffers = {
+      regular: fs.readFileSync(path.join(fontDir, "DejaVuSans.ttf")),
+      bold: fs.readFileSync(path.join(fontDir, "DejaVuSans-Bold.ttf")),
+      italic: fs.readFileSync(path.join(fontDir, "DejaVuSans-Oblique.ttf")),
+      boldItalic: fs.readFileSync(
+        path.join(fontDir, "DejaVuSans-BoldOblique.ttf")
+      ),
+      mono: fs.readFileSync(path.join(fontDir, "DejaVuSansMono.ttf")),
+      monoBold: fs.readFileSync(path.join(fontDir, "DejaVuSansMono-Bold.ttf")),
+    };
+    return cachedFontBuffers;
+  } catch (err) {
+    console.warn("[pdf-generator] Failed to preload DejaVu TTF fonts:", err);
+    cachedFontBuffers = null;
+    return null;
+  }
+}
+
+function registerFonts(
+  doc: PDFKit.PDFDocument,
+  buffers: LoadedFontBuffers | null
+): {
   regular: string;
   bold: string;
   italic: string;
@@ -83,8 +132,7 @@ function registerFonts(doc: PDFKit.PDFDocument): {
   mono: string;
   monoBold: string;
 } {
-  const fontDir = resolveFontDir();
-  if (!fontDir) {
+  if (!buffers) {
     return {
       regular: "Helvetica",
       bold: "Helvetica-Bold",
@@ -95,21 +143,12 @@ function registerFonts(doc: PDFKit.PDFDocument): {
     };
   }
 
-  doc.registerFont(FONT_NAMES.regular, path.join(fontDir, "DejaVuSans.ttf"));
-  doc.registerFont(FONT_NAMES.bold, path.join(fontDir, "DejaVuSans-Bold.ttf"));
-  doc.registerFont(
-    FONT_NAMES.italic,
-    path.join(fontDir, "DejaVuSans-Oblique.ttf")
-  );
-  doc.registerFont(
-    FONT_NAMES.boldItalic,
-    path.join(fontDir, "DejaVuSans-BoldOblique.ttf")
-  );
-  doc.registerFont(FONT_NAMES.mono, path.join(fontDir, "DejaVuSansMono.ttf"));
-  doc.registerFont(
-    FONT_NAMES.monoBold,
-    path.join(fontDir, "DejaVuSansMono-Bold.ttf")
-  );
+  doc.registerFont(FONT_NAMES.regular, buffers.regular);
+  doc.registerFont(FONT_NAMES.bold, buffers.bold);
+  doc.registerFont(FONT_NAMES.italic, buffers.italic);
+  doc.registerFont(FONT_NAMES.boldItalic, buffers.boldItalic);
+  doc.registerFont(FONT_NAMES.mono, buffers.mono);
+  doc.registerFont(FONT_NAMES.monoBold, buffers.monoBold);
 
   return FONT_NAMES;
 }
@@ -124,7 +163,9 @@ function decodeHtmlEntities(text: string): string {
     .replace(/&nbsp;/g, " ")
     .replace(/&#(\d+);/g, (_, num) => {
       const code = Number(num);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
+      return Number.isInteger(code) && code >= 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : "";
     });
 }
 
@@ -261,23 +302,32 @@ export async function generateFormattedPdf(
   const { title, classroomName, markdown, sourceUrl, createdAt } = options;
 
   return new Promise<Buffer>((resolve, reject) => {
-    const doc = new PDFDocument({
-      size: "A4",
-      margins: { top: 56, bottom: 60, left: 54, right: 54 },
-      bufferPages: true,
-      info: {
-        Title: title || "Document",
-        Author: "Aiversety",
-        Subject: classroomName || title || "Exported Document",
-      },
-    });
+    try {
+      const fontBuffers = getFontBuffers();
 
-    const chunks: Buffer[] = [];
-    doc.on("data", (chunk: Buffer) => chunks.push(chunk));
-    doc.on("error", reject);
-    doc.on("end", () => resolve(Buffer.concat(chunks)));
+      // Pass the embedded TTF buffer as the initial font when available so PDFKit's
+      // constructor never attempts to dynamically require standard-fonts/Helvetica.cjs
+      // in serverless/Vercel bundles.
+      const doc = new PDFDocument({
+        size: "A4",
+        margins: { top: 56, bottom: 60, left: 54, right: 54 },
+        bufferPages: true,
+        ...(fontBuffers
+          ? { font: fontBuffers.regular as unknown as string }
+          : {}),
+        info: {
+          Title: title || "Document",
+          Author: "Aiversety",
+          Subject: classroomName || title || "Exported Document",
+        },
+      });
 
-    const fonts = registerFonts(doc);
+      const chunks: Buffer[] = [];
+      doc.on("data", (chunk: Buffer) => chunks.push(chunk));
+      doc.on("error", reject);
+      doc.on("end", () => resolve(Buffer.concat(chunks)));
+
+      const fonts = registerFonts(doc, fontBuffers);
     const pageLeft = doc.page.margins.left;
     const pageRight = doc.page.width - doc.page.margins.right;
     const contentWidth = pageRight - pageLeft;
@@ -595,7 +645,7 @@ export async function generateFormattedPdf(
               defaultColor: isHeader ? COLORS.heading : COLORS.body,
               lineGap: 2,
               align:
-                table.align[c] === "center" || table.align[c] === "right"
+                table.align?.[c] === "center" || table.align?.[c] === "right"
                   ? table.align[c]!
                   : "left",
             });
@@ -941,5 +991,8 @@ export async function generateFormattedPdf(
     }
 
     doc.end();
+    } catch (err) {
+      reject(err);
+    }
   });
 }

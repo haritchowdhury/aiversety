@@ -18,9 +18,7 @@ export async function GET(
       );
     }
 
-    const session = await auth();
-    const currentUserId = session?.user?.id ? String(session.user.id) : null;
-
+    // Fetch classroom + document metadata in a single query (excluding bulky content)
     const upload = await db.upload.findUnique({
       where: { id: uploadId },
       select: {
@@ -28,6 +26,21 @@ export async function GET(
         userId: true,
         private: true,
         isDeleted: true,
+        documents: {
+          orderBy: { createdAt: "asc" },
+          select: {
+            id: true,
+            uploadId: true,
+            name: true,
+            sourceType: true,
+            sourceUrl: true,
+            pageCount: true,
+            charCount: true,
+            processingStatus: true,
+            errorMessage: true,
+            createdAt: true,
+          },
+        },
       },
     });
 
@@ -37,6 +50,8 @@ export async function GET(
 
     // Everyone can access documents for public classrooms; only owner for private classrooms
     if (upload.private) {
+      const session = await auth();
+      const currentUserId = session?.user?.id ? String(session.user.id) : null;
       if (!currentUserId) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
       }
@@ -45,25 +60,8 @@ export async function GET(
       }
     }
 
-    const documents = await db.uploadDocument.findMany({
-      where: { uploadId },
-      orderBy: { createdAt: "asc" },
-      select: {
-        id: true,
-        uploadId: true,
-        name: true,
-        sourceType: true,
-        sourceUrl: true,
-        pageCount: true,
-        charCount: true,
-        processingStatus: true,
-        errorMessage: true,
-        createdAt: true,
-      },
-    });
-
     return NextResponse.json({
-      documents: documents.map((doc) => ({
+      documents: upload.documents.map((doc) => ({
         ...doc,
         createdAt: doc.createdAt.toISOString(),
       })),

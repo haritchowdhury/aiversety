@@ -5,6 +5,7 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/uploads/[id]/documents/[docId]/download": [
       "./node_modules/dejavu-fonts-ttf/ttf/DejaVuSans*.ttf",
+      "./node_modules/pdfkit/js/standard-fonts/**",
     ],
   },
   eslint: {

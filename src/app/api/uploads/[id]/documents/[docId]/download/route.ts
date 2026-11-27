@@ -13,6 +13,7 @@ export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string; docId: string }> }
 ) {
+  const startedAt = Date.now();
   try {
     const { id: uploadId, docId } = await params;
 
@@ -23,34 +24,7 @@ export async function GET(
       );
     }
 
-    const session = await auth();
-    const currentUserId = session?.user?.id ? String(session.user.id) : null;
-
-    const upload = await db.upload.findUnique({
-      where: { id: uploadId },
-      select: {
-        id: true,
-        name: true,
-        userId: true,
-        private: true,
-        isDeleted: true,
-      },
-    });
-
-    if (!upload || upload.isDeleted) {
-      return NextResponse.json({ error: "Upload not found" }, { status: 404 });
-    }
-
-    // Everyone can download from public classrooms; only owner from private classrooms
-    if (upload.private) {
-      if (!currentUserId) {
-        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-      }
-      if (upload.userId !== currentUserId) {
-        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-      }
-    }
-
+    // Fetch document + parent classroom in a single DB round-trip
     const document = await db.uploadDocument.findFirst({
       where: {
         id: docId,
@@ -64,14 +38,37 @@ export async function GET(
         content: true,
         processingStatus: true,
         createdAt: true,
+        upload: {
+          select: {
+            id: true,
+            name: true,
+            userId: true,
+            private: true,
+            isDeleted: true,
+          },
+        },
       },
     });
+    const dbMs = Date.now() - startedAt;
 
-    if (!document) {
+    if (!document || !document.upload || document.upload.isDeleted) {
       return NextResponse.json(
         { error: "Document not found" },
         { status: 404 }
       );
+    }
+
+    // Everyone can download from public classrooms (skip auth DB round-trip);
+    // only owner can download from private classrooms
+    if (document.upload.private) {
+      const session = await auth();
+      const currentUserId = session?.user?.id ? String(session.user.id) : null;
+      if (!currentUserId) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      if (document.upload.userId !== currentUserId) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
     }
 
     if (document.processingStatus !== ProcessingStatus.COMPLETED) {
@@ -82,16 +79,22 @@ export async function GET(
       return NextResponse.json({ error: msg }, { status: 409 });
     }
 
+    const pdfStart = Date.now();
     const pdfBuffer = await generateFormattedPdf({
       title: document.name,
-      classroomName: upload.name,
+      classroomName: document.upload.name,
       markdown: document.content,
       sourceUrl: document.sourceUrl,
       createdAt: document.createdAt,
     });
+    const pdfMs = Date.now() - pdfStart;
+
+    console.log(
+      `[Document Download API] doc=${docId} db=${dbMs}ms pdf=${pdfMs}ms bytes=${pdfBuffer.length}`
+    );
 
     const { contentDisposition } = buildPdfDownloadFilenames(
-      upload.name,
+      document.upload.name,
       document.name
     );
 
