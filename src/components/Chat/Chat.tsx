@@ -48,6 +48,12 @@ type ChatProps = {
   initialDocuments?: UploadDocumentSummary[];
 };
 
+const DESKTOP_REFERENCES_BREAKPOINT = 1024;
+
+const isDesktopViewport = (): boolean =>
+  typeof window !== "undefined" &&
+  window.innerWidth >= DESKTOP_REFERENCES_BREAKPOINT;
+
 const getMessageKey = (msg: ChatMessage, idx: number): string =>
   msg.id || `msg-${idx}`;
 
@@ -166,8 +172,7 @@ const Chat = ({
             if (
               Array.isArray(resolvedMessage.references) &&
               resolvedMessage.references.length > 0 &&
-              typeof window !== "undefined" &&
-              window.innerWidth >= 1024
+              isDesktopViewport()
             ) {
               setIsReferencesOpen(true);
             }
@@ -199,16 +204,26 @@ const Chat = ({
     }
   }, [isLoading, messages, isProcessing]);
 
-  // Track responsive breakpoints and close mobile left sidebar on resize
+  // Track responsive breakpoints and close overlays on breakpoint transitions
   useEffect(() => {
+    let wasDesktop = isDesktopViewport();
+    setIsDesktop(wasDesktop);
+    if (window.innerWidth >= 768) {
+      setLeftSidebarOpen(false);
+    }
+
     const updateViewport = () => {
+      const nextIsDesktop = isDesktopViewport();
       if (window.innerWidth >= 768) {
         setLeftSidebarOpen(false);
       }
-      setIsDesktop(window.innerWidth >= 1024);
+      if (wasDesktop && !nextIsDesktop) {
+        setIsReferencesOpen(false);
+      }
+      wasDesktop = nextIsDesktop;
+      setIsDesktop(nextIsDesktop);
     };
 
-    updateViewport();
     window.addEventListener("resize", updateViewport);
     return () => window.removeEventListener("resize", updateViewport);
   }, []);
@@ -456,7 +471,7 @@ const Chat = ({
 
       setMessages((prev) => [...prev, assistantMessage]);
       setSelectedMessageKey(assistantId);
-      if (assistantReferences.length > 0) {
+      if (assistantReferences.length > 0 && isDesktopViewport()) {
         setIsReferencesOpen(true);
       }
       setInput("");
@@ -549,7 +564,12 @@ const Chat = ({
           )}
         >
           <BookOpen className="h-4 w-4 mr-1.5" />
-          Refs
+          <span>Refs</span>
+          {activeReferenceCount > 0 && (
+            <span className="ml-1.5 rounded-full bg-yellow-100 px-1.5 py-0.5 text-[10px] leading-none font-semibold text-amber-900 border border-yellow-300">
+              {activeReferenceCount}
+            </span>
+          )}
         </Button>
       </div>
 
