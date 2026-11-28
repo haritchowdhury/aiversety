@@ -12,6 +12,17 @@ import {
 } from "lucide-react";
 import clsx from "clsx";
 import { Button } from "@/components/ui/button";
+import {
+  alignHighlightsWithLinks,
+  buildContentPieces,
+  extractHttpUrl,
+  extractLinkSpans,
+  formatCompactUrl,
+  slicePiecesForRange,
+  type ContentPiece,
+  type NormalizedRange,
+  type RenderInlineSegment,
+} from "@/lib/referenceLinks";
 import type { ChatMessage, HighlightRange, ReferenceChunk } from "@/types/chat";
 
 export type ReferencesSidebarProps = {
@@ -23,21 +34,13 @@ export type ReferencesSidebarProps = {
 
 type FilterTab = "all" | "cited";
 
-type NormalizedRange = {
-  start: number;
-  end: number;
-};
-
 type DisplayChunk = {
   chunk: ReferenceChunk;
   originalIndex: number;
+  contentPieces: ContentPiece[];
   normalizedHighlights: NormalizedRange[];
   highlightStartOffset: number;
 };
-
-function isHttpUrl(value?: string): value is string {
-  return Boolean(value && /^https?:\/\//i.test(value.trim()));
-}
 
 function formatChunkLabel(
   chunkId: string | undefined,
@@ -163,15 +166,19 @@ const ReferencesSidebar = ({
       originalIndex: number;
     }): DisplayChunk => {
       const content = item.chunk.content ?? "";
-      const normalized = normalizeHighlights(
+      const linkSpans = extractLinkSpans(content);
+      const contentPieces = buildContentPieces(content, linkSpans);
+      const rawNormalized = normalizeHighlights(
         content.length,
         item.chunk.highlights
       );
+      const normalized = alignHighlightsWithLinks(rawNormalized, linkSpans);
       const offset = runningOffset;
       runningOffset += normalized.length;
       return {
         chunk: item.chunk,
         originalIndex: item.originalIndex,
+        contentPieces,
         normalizedHighlights: normalized,
         highlightStartOffset: offset,
       };
@@ -226,71 +233,132 @@ const ReferencesSidebar = ({
     []
   );
 
+  const renderInlineSegments = (
+    segments: RenderInlineSegment[],
+    insideMark: boolean
+  ) =>
+    segments.map((segment) => {
+      if (segment.type === "text") {
+        return <React.Fragment key={segment.key}>{segment.text}</React.Fragment>;
+      }
+      return (
+        <a
+          key={segment.key}
+          href={segment.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={segment.href}
+          onClick={(e) => e.stopPropagation()}
+          className={clsx(
+            "underline underline-offset-2 transition-colors break-words",
+            insideMark
+              ? "text-blue-900 hover:text-blue-950 decoration-blue-700/60 hover:decoration-blue-900"
+              : "text-blue-600 hover:text-blue-800 decoration-blue-300 hover:decoration-blue-600"
+          )}
+        >
+          {segment.text}
+        </a>
+      );
+    });
+
   const renderHighlightedContent = (
     content: string,
+    pieces: ContentPiece[],
     ranges: NormalizedRange[],
     startOffset: number
   ) => {
     if (ranges.length === 0) {
-      return content;
+      return renderInlineSegments(
+        slicePiecesForRange(content, pieces, 0, content.length, "plain"),
+        false
+      );
     }
 
-    const segments: React.ReactNode[] = [];
+    const nodes: React.ReactNode[] = [];
     let cursor = 0;
 
     ranges.forEach((range, localIdx) => {
       if (range.start > cursor) {
-        segments.push(
-          <React.Fragment key={`text-${cursor}`}>
-            {content.slice(cursor, range.start)}
-          </React.Fragment>
+        const beforeSegments = slicePiecesForRange(
+          content,
+          pieces,
+          cursor,
+          range.start,
+          `pre-${localIdx}`
         );
+        if (beforeSegments.length > 0) {
+          nodes.push(
+            <React.Fragment key={`text-${cursor}`}>
+              {renderInlineSegments(beforeSegments, false)}
+            </React.Fragment>
+          );
+        }
       }
 
       const globalIdx = startOffset + localIdx;
       const isFocused = globalIdx === safeActiveHighlightIdx;
-
-      segments.push(
-        <mark
-          key={`mark-${globalIdx}-${range.start}`}
-          ref={registerMarkRef(globalIdx)}
-          onClick={() => setActiveHighlightIdx(globalIdx)}
-          className={clsx(
-            "text-gray-900 rounded-sm px-0.5 cursor-pointer transition-colors",
-            isFocused
-              ? "bg-yellow-300 ring-2 ring-amber-500"
-              : "bg-yellow-200 hover:bg-yellow-300/80"
-          )}
-        >
-          {content.slice(range.start, range.end)}
-        </mark>
+      const markSegments = slicePiecesForRange(
+        content,
+        pieces,
+        range.start,
+        range.end,
+        `mark-${globalIdx}`
       );
+
+      if (markSegments.length > 0) {
+        nodes.push(
+          <mark
+            key={`mark-${globalIdx}-${range.start}`}
+            ref={registerMarkRef(globalIdx)}
+            onClick={() => setActiveHighlightIdx(globalIdx)}
+            className={clsx(
+              "text-gray-900 rounded-sm px-0.5 cursor-pointer transition-colors",
+              isFocused
+                ? "bg-yellow-300 ring-2 ring-amber-500"
+                : "bg-yellow-200 hover:bg-yellow-300/80"
+            )}
+          >
+            {renderInlineSegments(markSegments, true)}
+          </mark>
+        );
+      }
 
       cursor = range.end;
     });
 
     if (cursor < content.length) {
-      segments.push(
-        <React.Fragment key={`text-tail-${cursor}`}>
-          {content.slice(cursor)}
-        </React.Fragment>
+      const tailSegments = slicePiecesForRange(
+        content,
+        pieces,
+        cursor,
+        content.length,
+        "tail"
       );
+      if (tailSegments.length > 0) {
+        nodes.push(
+          <React.Fragment key={`text-tail-${cursor}`}>
+            {renderInlineSegments(tailSegments, false)}
+          </React.Fragment>
+        );
+      }
     }
 
-    return segments;
+    return nodes;
   };
 
   const renderChunkCard = ({
     chunk,
     originalIndex,
+    contentPieces,
     normalizedHighlights,
     highlightStartOffset,
   }: DisplayChunk) => {
     const chunkLabel = formatChunkLabel(chunk.chunkId, originalIndex);
-    const sourceLabel = chunk.source || chunk.fileName || "Document chunk";
-    const externalUrl = isHttpUrl(chunk.fileName)
-      ? chunk.fileName.trim()
-      : undefined;
+    const externalUrl =
+      extractHttpUrl(chunk.fileName) ?? extractHttpUrl(chunk.source);
+    const sourceLabel = externalUrl
+      ? formatCompactUrl(externalUrl, 64)
+      : chunk.source || chunk.fileName || "Document chunk";
     const hasScore =
       typeof chunk.score === "number" && Number.isFinite(chunk.score);
     const showSupportingCallout =
@@ -336,23 +404,24 @@ const ReferencesSidebar = ({
 
           <div className="flex items-center gap-1.5 min-w-0 text-xs text-gray-600">
             <FileText className="h-3.5 w-3.5 text-gray-400 flex-shrink-0" />
-            <span
-              className="font-medium text-gray-700 truncate"
-              title={sourceLabel}
-            >
-              {sourceLabel}
-            </span>
-            {externalUrl && (
+            {externalUrl ? (
               <a
                 href={externalUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                aria-label={`Open source ${sourceLabel} in new tab`}
-                title="Open source URL"
-                className="inline-flex items-center text-blue-600 hover:text-blue-800 flex-shrink-0 p-0.5 rounded hover:bg-blue-50 transition-colors"
+                title={externalUrl}
+                className="inline-flex items-center gap-1 min-w-0 font-medium text-blue-600 hover:text-blue-800 hover:underline transition-colors"
               >
-                <ExternalLink className="h-3.5 w-3.5" />
+                <span className="truncate">{sourceLabel}</span>
+                <ExternalLink className="h-3 w-3 flex-shrink-0" />
               </a>
+            ) : (
+              <span
+                className="font-medium text-gray-700 truncate"
+                title={sourceLabel}
+              >
+                {sourceLabel}
+              </span>
             )}
           </div>
         </div>
@@ -368,6 +437,7 @@ const ReferencesSidebar = ({
         <div className="whitespace-pre-wrap break-words text-xs sm:text-sm leading-relaxed text-gray-800">
           {renderHighlightedContent(
             chunk.content ?? "",
+            contentPieces,
             normalizedHighlights,
             highlightStartOffset
           )}
@@ -577,28 +647,35 @@ const ReferencesSidebar = ({
                 Sources ({legacySources.length})
               </h3>
               <ul className="divide-y divide-gray-100">
-                {legacySources.map((source, idx) => (
-                  <li
-                    key={`${source}-${idx}`}
-                    className="py-2 first:pt-1 last:pb-0 flex items-center justify-between gap-2 text-xs sm:text-sm text-gray-700"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <FileText className="h-3.5 w-3.5 text-gray-400 flex-shrink-0" />
-                      <span className="break-all">{source}</span>
-                    </div>
-                    {isHttpUrl(source) && (
-                      <a
-                        href={source.trim()}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`Open ${source} in new tab`}
-                        className="text-blue-600 hover:text-blue-800 flex-shrink-0 p-1 rounded hover:bg-blue-50 transition-colors"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                    )}
-                  </li>
-                ))}
+                {legacySources.map((source, idx) => {
+                  const sourceUrl = extractHttpUrl(source);
+                  return (
+                    <li
+                      key={`${source}-${idx}`}
+                      className="py-2 first:pt-1 last:pb-0 flex items-center justify-between gap-2 text-xs sm:text-sm text-gray-700"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <FileText className="h-3.5 w-3.5 text-gray-400 flex-shrink-0" />
+                        {sourceUrl ? (
+                          <a
+                            href={sourceUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={sourceUrl}
+                            className="inline-flex items-center gap-1 min-w-0 text-blue-600 hover:text-blue-800 hover:underline break-all transition-colors"
+                          >
+                            <span className="truncate">
+                              {formatCompactUrl(sourceUrl, 64)}
+                            </span>
+                            <ExternalLink className="h-3.5 w-3.5 flex-shrink-0" />
+                          </a>
+                        ) : (
+                          <span className="break-all">{source}</span>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           </div>
